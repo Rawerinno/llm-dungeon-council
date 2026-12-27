@@ -17,12 +17,13 @@ class BenchmarkTests(unittest.TestCase):
         self.store=Store(Path(self.temp.name)/"test.sqlite3")
         self.manager=Manager(self.store,status=fake_env)
         self.runner=benchmark.BenchmarkManager(self.manager)
-    def wait(self, ident, timeout=8):
+    def wait(self, ident, timeout=30):
         until=time.monotonic()+timeout
         while time.monotonic()<until:
             b=self.runner.snapshot(ident)
             if not b["active"]:return b
-            time.sleep(.02)
+            # Avoid repeatedly reading the growing SQLite report on slow Windows CI.
+            time.sleep(.1)
         self.fail("Benchmark timed out.")
     def test_build_and_complete(self):
         config={"suite":"quick","mode":"demo","models":M[:2],"seed_count":1,"concurrency":2}
