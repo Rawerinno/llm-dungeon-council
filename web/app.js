@@ -717,7 +717,7 @@ function render(snapshot){
  $('campaign-title').textContent=c.title;$('campaign-scenario').textContent=c.scenario;
  const shownModel=c.models.length===1?c.models[0]:branchFocus;
  $('scene-location').textContent=shownModel?c.branches[shownModel].state.location:(c.location||'Parallel adventures');
- $('campaign-mode').textContent=(c.rules===FIGHTER?'Fighter · Level 1':c.mode==='demo'?'Archived simulation':'Adventure')+(shownModel?' · '+(catalog[shownModel]||shownModel):' · '+c.models.length+' GMs');
+ $('campaign-mode').textContent=(c.rules===FIGHTER?'Fighter · Level 1':c.mode==='demo'?'Archived simulation':'Live Ollama')+(shownModel?' · '+(catalog[shownModel]||shownModel):' · '+c.models.length+' GMs');
  renderHero(c,snapshot.art,pending);
  renderDice(c,pending);
  $('review-toggle').disabled=!c.turn;$('export-research').disabled=!c.turn;$('reveal-research').disabled=!c.turn;
