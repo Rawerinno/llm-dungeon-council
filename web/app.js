@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const el=(tag,content='',cls='')=>{const n=document.createElement(tag);if(cls)n.className=cls;n.textContent=String(content);return n;};
-let catalog={},archetypes={},defaultScenario="",defaultCharacter={},ollama=null,chosen=new Set(),activeId=null,current=null,isLoading=false,isSending=false,isArtSending=false,poll=null,historyOpen=false,selectionToken=0;
+let imageReady=false,catalog={},archetypes={},defaultScenario="",defaultCharacter={},ollama=null,chosen=new Set(),activeId=null,current=null,isLoading=false,isSending=false,isArtSending=false,poll=null,historyOpen=false,selectionToken=0;
 function message(id,text,error=false){const n=$(id);n.textContent=text;n.classList.toggle('error',error);}
 async function api(path,method='GET',body){
  const res=await fetch(path,{method,headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
@@ -30,6 +30,7 @@ async function refreshStatus(initial=false){
  finally{$('refresh-status').disabled=false;}
 }
 $('mode').onchange=()=>{
+ $('refine-art').disabled=$('mode').value!=='live';
  if($('mode').value==='live'){
   chosen=new Set([...chosen].filter(m=>ollama?.models?.[m]?.installed));
   if(!chosen.size)chosen=new Set(Object.keys(catalog).filter(m=>ollama?.models?.[m]?.installed).slice(0,1));
@@ -38,7 +39,18 @@ $('mode').onchange=()=>{
 };
 $('select-all').onclick=()=>{chosen=new Set(Object.keys(catalog).filter(m=>$('mode').value==='demo'||ollama?.models?.[m]?.installed));renderModels();};
 $('select-none').onclick=()=>{chosen.clear();renderModels();};
-$('refresh-status').onclick=()=>refreshStatus(false);
+$('refresh-status').onclick=()=>{refreshStatus(false);refreshImageStatus();};
+async function refreshImageStatus(){
+ $('check-image').disabled=true;$('image-connection').textContent='Checking…';
+ try{
+  const x=await api('/api/art/status');imageReady=x.ready;
+  $('image-connection').textContent=x.ready?'Connected':x.available?'No checkpoint':'Offline';
+  $('image-connection').classList.toggle('connected',x.ready);
+  message('image-setup-status',x.message,!x.ready);
+ }catch(e){imageReady=false;$('image-connection').textContent='Offline';message('image-setup-status',e.message,true);}
+ finally{$('check-image').disabled=false;}
+}
+$('check-image').onclick=refreshImageStatus;
 async function listCampaigns(){
  try{
   const x=await api('/api/campaigns'),box=$('campaigns');box.replaceChildren();
@@ -55,8 +67,8 @@ $('create-form').onsubmit=async ev=>{
  ev.preventDefault();if(isLoading||!chosen.size){message('create-status','Select at least one available model.',true);return;}
  isLoading=true;$('create').disabled=true;message('create-status','Creating campaign…');
  try{
-  const x=await api('/api/campaigns','POST',{title:$('title').value,scenario:$('scenario').value,location:$('location').value,mode:$('mode').value,seed:Number($('seed').value),concurrency:Number($('concurrency').value),models:[...chosen],character_name:$('character-name').value,archetype:$('archetype').value,appearance:$('appearance').value,quest_title:$('quest-title').value,quest_objective:$('quest-objective').value,npc_name:$('npc-name').value,npc_description:$('npc-description').value});
-  message('create-status','Campaign saved.');await openCampaign(x.campaign.id);
+  const x=await api('/api/campaigns','POST',{title:$('title').value,scenario:$('scenario').value,location:$('location').value,mode:$('mode').value,seed:Number($('seed').value),concurrency:Number($('concurrency').value),models:[...chosen],character_name:$('character-name').value,archetype:$('archetype').value,appearance:$('appearance').value,quest_title:$('quest-title').value,quest_objective:$('quest-objective').value,npc_name:$('npc-name').value,npc_description:$('npc-description').value,illustrations:{auto_start:$('auto-art').checked,auto_events:$('auto-event-art').checked,refine:$('mode').value==='live'&&$('refine-art').checked,quality:$('art-quality').value}});
+  message('create-status','Campaign saved. Illustration status is shown in the adventure.');await openCampaign(x.campaign.id);
  }catch(e){message('create-status',e.message,true);}
  finally{isLoading=false;$('create').disabled=false;}
 };
@@ -74,7 +86,7 @@ async function loadSnapshot(token=selectionToken){
   const x=await api('/api/campaigns/'+id);
   if(token!==selectionToken||id!==activeId)return;
   current=x;render(x);
-  if(x.pending||x.art?.pending){
+  if(x.pending||x.art?.busy){
    stopPoll();poll=setTimeout(()=>loadSnapshot(token),1000);
   }else{
    stopPoll();await listCampaigns();
@@ -102,8 +114,15 @@ function renderHero(c,art,pending){
  artwork('portrait-art',local?base+'portrait?generation='+art.manifest.generation:'/art/rowan.webp');
  const exact=c.scenario===defaultScenario&&hero.name===defaultCharacter.name&&hero.appearance===defaultCharacter.appearance&&hero.archetype===defaultCharacter.archetype;
  $('art-caption').textContent=local?'Scenario-specific artwork · generated locally':exact?'Original campaign artwork':'Preset artwork · illustrative, not specific to this scenario or character';
- $('generate-art').disabled=!!pending||!!art?.pending||isArtSending||isSending;
- message('art-status',art?.pending?'Generating '+(art.pending.phase==='world'?'world illustration':'character portrait')+' locally…':art?.error||'Optional: requires Stable Diffusion WebUI with API enabled on port 7860.',!!art?.error&&!art?.pending);
+ $('generate-art').disabled=!!pending||!!art?.busy||isArtSending||isSending;
+ $('stop-art').hidden=!art?.pending;$('stop-art').disabled=!!art?.pending?.stop;
+ $('art-job-progress').hidden=!art?.pending;
+ if(art?.pending){
+  const job=art.pending;const phases={checking:'Checking local image API',refining:'Preparing visual prompts with local LLM',world:'Generating world illustration',portrait:'Generating character portrait',event:'Illustrating branch event'};
+  $('art-job-progress').max=job.total;$('art-job-progress').value=job.completed;
+  message('art-status',(job.stop?'Stopping after the current request':phases[job.phase]||'Generating artwork')+' · '+job.completed+'/'+job.total+' images…');
+ }else message('art-status',art?.error||(local?'Images generated from this campaign · '+(art.manifest.prompt_source||'scenario and character'):'Optional: set up the local image API, then generate the artwork.'),!!art?.error);
+ if(art?.error&&!imageReady)$('image-setup').open=true;
 }
 function worldJournal(s){
  const journal=el('div','','world-journal');
@@ -120,8 +139,21 @@ function worldJournal(s){
  const places=el('div','','place-chips');for(const place of s.places||[])places.append(el('span',place,'place-chip'));w.append(places);for(const fact of s.world_facts||[])w.append(el('div',fact,'journal-note'));
  return journal;
 }
+$('stop-art').onclick=async()=>{
+ if(!current?.art?.pending)return;
+ try{$('stop-art').disabled=true;await api('/api/campaigns/'+activeId+'/art/stop','POST',{});await loadSnapshot();}
+ catch(e){message('art-status',e.message,true);$('stop-art').disabled=false;}
+};
+async function illustrateEvent(model,turn){
+ if(!current||current.pending||current.art?.busy||isArtSending)return;
+ const token=selectionToken,id=activeId;isArtSending=true;render(current);message('art-status','Requesting event illustration…');
+ try{await api('/api/campaigns/'+id+'/art/event','POST',{model,turn});}
+ catch(e){if(token===selectionToken){isArtSending=false;render(current);message('art-status',e.message,true);}return;}
+ finally{isArtSending=false;}
+ if(token===selectionToken)await loadSnapshot(token);
+}
 $('generate-art').onclick=async()=>{
- if(!current||current.pending||current.art?.pending||isArtSending||isSending)return;
+ if(!current||current.pending||current.art?.busy||isArtSending||isSending)return;
  const token=selectionToken,id=activeId;isArtSending=true;$('generate-art').disabled=true;$('send').disabled=true;message('art-status','Requesting local image generation…');
  try{await api('/api/campaigns/'+id+'/art','POST',{});}
  catch(e){if(token===selectionToken){message('art-status',e.message,true);$('send').disabled=false;$('generate-art').disabled=false;}return;}
@@ -130,7 +162,7 @@ $('generate-art').onclick=async()=>{
 };
 
 function render(snapshot){
- const {campaign:c,pending,metrics}=snapshot;const artBusy=!!snapshot.art?.pending||isArtSending;
+ const {campaign:c,pending,metrics}=snapshot;const artBusy=!!snapshot.art?.busy||isArtSending;
  $('empty').hidden=true;$('active').hidden=false;
  $('campaign-title').textContent=c.title;$('campaign-scenario').textContent=c.scenario;
  $('campaign-mode').textContent=(c.mode==='demo'?'Scripted demo · not model output':'Live Ollama')+' · '+(c.concurrency===1?'Sequential':c.concurrency+' concurrent');
@@ -139,7 +171,7 @@ function render(snapshot){
  const finished=Object.values(c.branches).every(b=>b.state.status==='ended')||c.turn>=100;
  $('send').disabled=!!pending||artBusy||isSending||finished;$('action-kind').disabled=!!pending||artBusy||finished;$('action-text').disabled=!!pending||artBusy||finished;
  if(pending)message('turn-status','Turn '+pending.turn+' · '+pending.completed.length+'/'+pending.total+' branches completed…');
- else if(artBusy)message('turn-status','Illustration job running; turns resume when it finishes.');
+ else if(artBusy)message('turn-status',snapshot.art?.pending?'Illustration job running; turns resume when it finishes.':'Another campaign is processing.');
  else if(snapshot.last_error)message('turn-status',snapshot.last_error,true);
  else if(finished)message('turn-status','Campaign ended. Export results or create another.');
  else message('turn-status',c.turn?'Turn '+c.turn+' saved. Choose your next action.':'Choose an action to begin.');
@@ -163,6 +195,11 @@ function render(snapshot){
    entry.append(el('p','TURN '+row.turn+(row.simulated?' · DEMO':''),'turn-meta'),el('p',row.action.kind+' · '+row.action.text,'action-summary'),el('p',row.mechanics.summary,'outcome'),el('p',row.narrative,'narration'));
    if(row.accepted_event)entry.append(el('p','Accepted '+row.accepted_event.kind+': '+(row.accepted_event.target?row.accepted_event.target+' — ':'')+row.accepted_event.detail,'outcome'));
    if(row.error)entry.append(el('p',row.error,'problem'));
+   if(row.accepted_event&&['location','npc','world_fact'].includes(row.accepted_event.kind)){
+    const generated=snapshot.art?.events?.find(e=>e.model===id&&e.turn===row.turn);
+    if(generated){const fig=el('figure','','event-art'),img=el('img');img.loading='lazy';img.src='/api/campaigns/'+c.id+'/art/event/'+generated.index+'/'+generated.turn;img.alt='Generated illustration: '+(generated.target||generated.detail);fig.append(img,el('figcaption',generated.target||generated.detail));entry.append(fig);}
+    else if((snapshot.art?.events?.length||0)<(snapshot.art?.event_limit||24)){const button=el('button','Illustrate this event','quiet event-art-button');button.type='button';button.disabled=!!pending||artBusy;button.onclick=()=>illustrateEvent(id,row.turn);entry.append(button);}
+   }
    if(row.latency_seconds!==null)entry.append(el('p',row.latency_seconds.toFixed(3)+' s · '+row.status.replaceAll('_',' '),'action-summary'));
    if(row===last&&row.choices.length&&!pending&&!finished){
     const choices=el('div','','choices');
@@ -180,7 +217,7 @@ function render(snapshot){
  }
 }
 $('action-form').onsubmit=async ev=>{
- ev.preventDefault();if(!current||current.pending||current.art?.pending||isArtSending||isSending)return;
+ ev.preventDefault();if(!current||current.pending||current.art?.busy||isArtSending||isSending)return;
  const id=activeId,token=selectionToken;
  isSending=true;$('send').disabled=true;message('turn-status','Submitting shared action…');
  try{
@@ -193,7 +230,7 @@ $('action-form').onsubmit=async ev=>{
 $('toggle-history').onclick=()=>{historyOpen=!historyOpen;$('toggle-history').textContent=historyOpen?'Show latest turn':'Show full history';$('toggle-history').setAttribute('aria-pressed',String(historyOpen));if(current)render(current);};
 $('export').onclick=()=>{
  if(!current)return;
- const data={...current.campaign,metrics:current.metrics,art:current.art?.manifest||null};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ const data={...current.campaign,metrics:current.metrics,art:current.art?.manifest||null,event_art:current.art?.events||[]};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
  const a=el('a');a.href=url;a.download='dungeon-campaign-'+current.campaign.id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
 };
-(async()=>{await refreshStatus(true);const campaigns=await listCampaigns();let last=null;try{last=localStorage.getItem('dungeon-active');}catch(_){}if(campaigns.some(c=>c.id===last))await openCampaign(last);})();
+(async()=>{refreshImageStatus();await refreshStatus(true);const campaigns=await listCampaigns();let last=null;try{last=localStorage.getItem('dungeon-active');}catch(_){}if(campaigns.some(c=>c.id===last))await openCampaign(last);})();
