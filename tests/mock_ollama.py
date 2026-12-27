@@ -39,7 +39,11 @@ class Handler(BaseHTTPRequestHandler):
             if "image_plan" in props:
                 content["image_plan"] = [] if action["kind"] in ("rest","routine") else [
                     {"caption":"Approach the goblin","description":"The adventurer approaches a goblin holding a coin pouch."},
-                    {"caption":"Discuss the offer","description":"The goblin and adventurer discuss the offer face to face."}
+                    {"caption":"Discuss the offer","description":"The goblin and adventurer discuss the offer face to face."},
+                    {"caption":"A wary look","description":"Close-up of the goblin considering the adventurer's request."},
+                    {"caption":"The adventurer waits","description":"Over-the-shoulder view of the adventurer waiting for a reply."},
+                    {"caption":"A map on display","description":"The goblin holds up a map for the adventurer."},
+                    {"caption":"The meeting ends","description":"Wide view of the pair on the woodland path."}
                 ] if "goblin" in action["text"].lower() else [
                     {"caption":"Lantern glow","description":"The adventurer stands beside a warmly glowing lantern."}
                 ]

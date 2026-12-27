@@ -25,7 +25,7 @@ ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|s
 BENCHMARK = re.compile(r"^/api/benchmarks/([0-9a-f]{32})(?:/(pause|resume|report.csv))?$")
 MEMORY = re.compile(r"^/api/campaigns/([0-9a-f]{32})/memory$")
 RESEARCH = re.compile(r"^/api/campaigns/([0-9a-f]{32})/(review|research|research.csv)$")
-EVENT_ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art/event/([0-5])/([1-9][0-9]{0,2})(?:/(action|shot-[1-4]))?$")
+EVENT_ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art/event/([0-5])/([1-9][0-9]{0,2})(?:/(action|shot-[1-6]))?$")
 
 def handler_for(manager, status=ollama.status, launch_token=None, art_generator=None, art_probe=None, allow_fixtures=False, memory_respond=None):
     art = ArtManager(manager, art_generator, probe=art_probe) if art_generator else ArtManager(manager, probe=art_probe)

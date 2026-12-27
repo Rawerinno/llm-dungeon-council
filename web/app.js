@@ -257,16 +257,59 @@ function eventFigure(c,e,eager=false){
  fitArtwork(fig,img,e.size);img.alt=e.caption||(e.role==='action'?'Your action':'GM response');
  fig.append(img,el('figcaption',e.shot?e.shot+'. '+img.alt:img.alt));return fig;
 }
+let storyboardKey='',storyboardSelection='',storyboardFollow=true;
 function renderStoryboard(c,images){
- const gallery=$('cinematic-gallery'),ordered=[...images].sort(shotOrder);
- const old=new Map([...gallery.children].map(node=>[node.dataset.artUrl,node]));
- const keys=ordered.map(e=>eventArtUrl(c,e));
- if(keys.join('|')!==[...old.keys()].join('|')){
-  const wanted=new Set(keys);
-  for(const [key,node] of old)if(!wanted.has(key))node.remove();
-  for(const e of ordered){const key=eventArtUrl(c,e);gallery.append(old.get(key)||eventFigure(c,e,true));}
+ const gallery=$('cinematic-gallery'),strip=$('cinematic-strip'),ordered=[...images].sort(shotOrder);
+ const key=ordered.length?c.id+':'+ordered[0].index+':'+ordered[0].turn:'';
+ if(key!==storyboardKey){
+  storyboardKey=key;storyboardSelection='';storyboardFollow=true;
  }
  gallery.hidden=!ordered.length;
+ if(!ordered.length){
+  artwork('cinematic-main',null);strip.replaceChildren();strip.hidden=true;return;
+ }
+ const keys=ordered.map(e=>eventArtUrl(c,e));
+ const previousSelection=storyboardSelection;
+ if(storyboardFollow||!keys.includes(storyboardSelection))storyboardSelection=keys.at(-1);
+ function selectShot(url){
+  if(!keys.includes(url))return;
+  storyboardSelection=url;
+  const shot=ordered[keys.indexOf(url)];
+  artwork('cinematic-main',url,shot.size);
+  $('cinematic-main').alt=shot.caption||'Illustrated moment';
+  $('cinematic-main-caption').textContent=shot.shot+' / '+(shot.shot_count||ordered.length)+' · '+(shot.caption||'Illustrated moment');
+  for(const button of strip.children)button.setAttribute('aria-pressed',String(button.dataset.artUrl===url));
+ }
+ const old=new Map([...strip.children].map(node=>[node.dataset.artUrl,node]));
+ if(keys.join('|')!==[...old.keys()].join('|')){
+  const wanted=new Set(keys);
+  for(const [url,node] of old)if(!wanted.has(url))node.remove();
+  for(const shot of ordered){
+   const url=eventArtUrl(c,shot);
+   const button=old.get(url)||el('button','','scene-thumbnail');
+   if(!old.has(url)){
+    button.type='button';button.dataset.artUrl=url;
+    button.title=shot.caption||'Scene '+shot.shot;button.setAttribute('aria-label','Scene '+shot.shot+': '+button.title);
+    const image=el('img');image.src=url;image.alt='';image.loading='eager';
+    const number=el('span',String(shot.shot),'shot-number');
+    button.append(image,number);
+   }
+   strip.append(button);
+  }
+ }
+ for(const button of strip.children){
+  button.onclick=()=>{storyboardFollow=false;selectShot(button.dataset.artUrl);};
+ }
+ strip.hidden=ordered.length<2;
+ selectShot(storyboardSelection);
+ if(previousSelection!==storyboardSelection&&!strip.hidden){
+  const active=[...strip.children].find(button=>button.dataset.artUrl===storyboardSelection);
+  if(active){
+   const bounds=strip.getBoundingClientRect(),item=active.getBoundingClientRect();
+   if(item.right>bounds.right)strip.scrollLeft+=item.right-bounds.right+5;
+   else if(item.left<bounds.left)strip.scrollLeft-=bounds.left-item.left+5;
+  }
+ }
 }
 
 const stats=[['wits','✧','Wits','investigate'],['presence','♧','Presence','talk'],['agility','➶','Agility','travel'],['might','⚔','Might','challenge']];

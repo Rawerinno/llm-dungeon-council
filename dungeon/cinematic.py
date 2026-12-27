@@ -2,7 +2,7 @@
 import json
 from . import engine
 
-MAX_SHOTS = 4
+MAX_SHOTS = 6
 MAX_CAPTION = 48
 MAX_DESCRIPTION = 220
 SHOT_ROLES = tuple(f"shot-{i}" for i in range(1, MAX_SHOTS + 1))
@@ -17,9 +17,14 @@ PLAN_SCHEMA = {
 }
 
 PLAN_INSTRUCTION = (
-    " Also return image_plan: an ordered list of 0–4 distinct visual moments in THIS turn."
-    " You decide the count: [] for no new visual moment, 1 for a simple scene,"
-    " 2 for an approach then an interaction, 2–4 only for genuinely distinct major beats."
+    " Also return image_plan: an ordered list of 0–6 distinct cinematic shots in THIS turn."
+    " This is an image-rich interactive adventure. Prefer illustrating visible moments over skipping them."
+    " Choose 1–2 images for small actions or quiet scenes, 3–4 for exploration, dialogue, encounters or discoveries,"
+    " and 4–6 for complex combat, dramatic changes or important events."
+    " Return [] ONLY when nothing new can be shown, such as a repeated wait in an unchanged room."
+    " For example, approaching a goblin and negotiating could use an establishing shot of the approach,"
+    " a two-character conversation, a close-up of the goblin's reaction and a final shot of the actual outcome."
+    " Different camera angles and meaningful reaction shots can depict the same event without inventing new events."
     " Each has a short English caption (2–5 words) and a concrete visual description"
     " (subject, surroundings, action, camera view; max 220 characters)."
     " Use chronological order. Illustrate what actually happens, not hoped-for successes,"
@@ -32,7 +37,7 @@ def enabled(campaign):
     return cfg.get("turn_images") == "adaptive" and bool(cfg.get("auto_events"))
 
 def output_limit(concise, planned):
-    return (1024 if concise else 1200) if planned else (480 if concise else 640)
+    return (1536 if concise else 1792) if planned else (480 if concise else 640)
 
 def validate_plan(value):
     """Reject malformed/oversized plans without rejecting a valid GM narrative."""

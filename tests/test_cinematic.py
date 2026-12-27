@@ -21,6 +21,8 @@ SHOTS = [
     {"caption": "Discuss the offer", "description": "The scout and goblin talk face to face."},
     {"caption": "A tense silence", "description": "Close shot of the goblin considering the offer."},
     {"caption": "A final gesture", "description": "The scout waits while the goblin gestures toward the path."},
+    {"caption": "The scout listens", "description": "Over-the-shoulder view of the scout listening to the goblin."},
+    {"caption": "The meeting ends", "description": "Wide shot of both figures standing on the woodland path."},
 ]
 ABSENT = object()
 
@@ -55,22 +57,25 @@ class CinematicTests(unittest.TestCase):
         self.assertEqual(row["status"],"ok")
         self.assertEqual(row["image_plan"],SHOTS)
         self.assertEqual(row["image_plan_source"],"model")
-        self.assertEqual(row["output_token_limit"],1024)
-        self.assertEqual(c["inference_settings"]["output_tokens"],1024)
+        self.assertEqual(row["output_token_limit"],1536)
+        self.assertEqual(c["inference_settings"]["output_tokens"],1536)
         props=seen[0]["format"]["properties"]
-        self.assertEqual(props["image_plan"]["maxItems"],4)
+        self.assertEqual(props["image_plan"]["maxItems"],6)
         self.assertEqual(props["image_plan"]["minItems"],0)
         self.assertIn("image_plan",seen[0]["format"]["required"])
         self.assertEqual(props["narrative"]["maxLength"],300)
         self.assertEqual(props["choices"]["items"]["maxLength"],48)
-        self.assertEqual(seen[0]["options"]["num_predict"],1024)
+        self.assertEqual(seen[0]["options"]["num_predict"],1536)
         self.assertIn("chronological order",seen[0]["messages"][0]["content"])
+        self.assertIn("3–4 for exploration",seen[0]["messages"][0]["content"])
+        self.assertIn("4–6 for complex",seen[0]["messages"][0]["content"])
+        self.assertIn("without inventing new events",seen[0]["messages"][0]["content"])
         self.assertEqual(json.loads(seen[0]["messages"][1]["content"])["image_plan"],True)
 
     def test_plans_optional_and_bounded_without_breaking_narrative(self):
         c=create(payload(),fake_env())
         action={"kind":"talk","text":"Negotiate."}
-        for plan in ([], SHOTS[:1], SHOTS[:2], SHOTS):
+        for plan in ([], SHOTS[:1], SHOTS[:2], SHOTS[:4], SHOTS):
             row=run_branch(c,M[0],action,lambda *a:reply(plan))
             self.assertEqual(row["image_plan"],plan)
             self.assertEqual(row["image_plan_source"],"model")
@@ -119,24 +124,24 @@ class CinematicTests(unittest.TestCase):
                     mgr.start(ident,{"kind":"rest","text":"Rest.","expected_turn":turn})
                     self.wait(lambda:mgr.pending is None)
                 queued=art.snapshot(ident)["queued"]
-                self.assertEqual(len(queued),4)
+                self.assertEqual(len(queued),6)
                 self.assertTrue(all(label.startswith("Turn 3") for label in queued))
             finally:
                 release.set()
             self.wait(lambda:mgr.art_pending is None)
-            self.assertEqual([(t,i) for t,i,_ in calls],[(1,1),(1,2),(3,1),(3,2),(3,3),(3,4)])
-            self.assertEqual(len({p["seed"] for _,_,p in calls}),6)
+            self.assertEqual([(t,i) for t,i,_ in calls],[(1,1),(1,2),(3,1),(3,2),(3,3),(3,4),(3,5),(3,6)])
+            self.assertEqual(len({p["seed"] for _,_,p in calls}),8)
             self.assertIn(SHOTS[0]["description"],calls[0][2]["prompt"])
             self.assertNotIn(SHOTS[1]["description"],calls[0][2]["prompt"])
-            self.assertEqual(art.event_image(ident,0,3,"shot-4"),PNG)
-            self.assertIsNone(art.event_image(ident,0,3,"shot-5"))
-            self.assertIsNone(EVENT_ART.fullmatch(f"/api/campaigns/{ident}/art/event/0/3/shot-5"))
-            self.assertIsNotNone(EVENT_ART.fullmatch(f"/api/campaigns/{ident}/art/event/0/3/shot-4"))
+            self.assertEqual(art.event_image(ident,0,3,"shot-6"),PNG)
+            self.assertIsNone(art.event_image(ident,0,3,"shot-7"))
+            self.assertIsNone(EVENT_ART.fullmatch(f"/api/campaigns/{ident}/art/event/0/3/shot-7"))
+            self.assertIsNotNone(EVENT_ART.fullmatch(f"/api/campaigns/{ident}/art/event/0/3/shot-6"))
             for turn in (1,2,3):
                 with self.assertRaises(ValueError):art.start_event(ident,M[0],turn)
             clone=ArtManager(mgr)
-            self.assertEqual(len(clone.events(ident)),6)
-            self.assertEqual(clone.event_image(ident,0,3,"shot-4"),PNG)
+            self.assertEqual(len(clone.events(ident)),8)
+            self.assertEqual(clone.event_image(ident,0,3,"shot-6"),PNG)
 
     def test_retry_only_missing_shots(self):
         with tempfile.TemporaryDirectory() as d:
