@@ -1,6 +1,8 @@
-# LLM Dungeon Council · v0.9.1
+# LLM Dungeon Council · v0.9.2
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
+
+**Click-to-roll (v0.9.2):** In interactive adventures, submit an action, then click the highlighted D20 when a check is required. The server waits without resolving the action, narrating the result or generating turn artwork until the click. The value comes from the same deterministic engine (campaign seed + turn); the animation and sound play on your click, not automatically. Rest, routine and other no-check actions proceed immediately. Cancel action restores the text without committing a turn; reloading the browser while the local server remains open preserves the pending roll. Closing the server discards uncommitted actions. Automated benchmarks retain automatic resolution and reproducibility. Human waiting time is logged separately from inference timing.
 
 **Campaign management and dice feedback (v0.9.1):** Click × next to an unwanted saved standalone campaign and confirm permanent deletion. Its story, ratings, memory checks, and generated artwork are removed locally; other campaigns and benchmark results are protected. Wait for active model or image jobs before deleting. Existing JSON/CSV exports are not removed. The latest actual engine d20 roll has a short tumbling animation, result, modifier and difficulty, with an original procedural dice-rattle sound from the browser's Web Audio API. Sound can be muted (remembered locally); reduced-motion preferences skip the animation. No animation or sound replays on loading a saved campaign, and routine actions without a roll do not show a dice result.
 
