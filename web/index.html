@@ -11,7 +11,7 @@
 <body>
   <main class="shell">
     <header class="masthead">
-      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p>Local RPG model laboratory <span class="version">v0.3.0</span></p></div></div>
+      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p>Local RPG model laboratory <span class="version">v0.4.0</span></p></div></div>
       <div class="connection"><p id="connection" role="status">Checking Ollama…</p><button id="refresh-status" class="quiet" type="button">Refresh</button></div>
     </header>
     <div class="layout">
@@ -97,7 +97,7 @@
           </div>
           <form id="action-form" class="panel action-form">
             <div class="section-top"><h2>Player action</h2><span class="tag">Shared across branches</span></div>
-            <div class="action-fields"><div><label for="action-kind">Mechanical action</label><select id="action-kind"><option value="investigate">Investigate · +2</option><option value="talk">Talk · +1</option><option value="travel">Travel · +1</option><option value="challenge">Challenge · +2</option><option value="rest">Rest</option></select></div><div><label for="action-text">Describe what you do</label><textarea id="action-text" maxlength="600" rows="2" placeholder="I inspect the old bridge for clues." required></textarea></div></div>
+            <div class="action-fields"><div><label for="action-kind">Mechanical action</label><select id="action-kind"><option value="investigate">Investigate · +2</option><option value="talk">Talk · +1</option><option value="travel">Travel · +1</option><option value="challenge">Challenge · +2</option><option value="rest">Rest</option><option value="fight">Fight</option><option value="guard">Guard</option><option value="flee">Flee</option><option value="heal">Use healing draught</option></select></div><div><label for="action-text">Describe what you do</label><textarea id="action-text" maxlength="600" rows="2" placeholder="I inspect the old bridge for clues." required></textarea></div></div>
             <div class="section-top"><p id="turn-status" class="status" role="status"></p><button id="send" class="primary" type="submit">Take turn</button></div>
           </form>
           <div class="section-top branch-heading"><h2>Parallel adventures</h2><button class="quiet" id="toggle-history" type="button" aria-pressed="false">Show full history</button></div>

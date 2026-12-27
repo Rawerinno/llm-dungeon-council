@@ -30,7 +30,7 @@ try {
     $payload = @{ title='Windows package smoke'; scenario='A remote village.'; location='Gate'; models=@('llama3.2:3b','qwen3:4b'); mode='demo'; seed=42; concurrency=1 } | ConvertTo-Json
     $created = Invoke-RestMethod "$origin/api/campaigns" -Method Post -ContentType 'application/json' -Body $payload
     $id = $created.campaign.id
-    if ($created.campaign.rules -ne "lantern-rules-v2" -or $created.campaign.character.name -ne "Rowan") { throw "Missing v2 campaign character." }
+    if ($created.campaign.rules -ne "lantern-rules-v3" -or $created.campaign.character.name -ne "Rowan") { throw "Missing v3 campaign character." }
     $imageStatus = Invoke-RestMethod "$origin/api/art/status" -TimeoutSec 5
     if ($null -eq $imageStatus.ready) { throw 'Missing image API status.' }
     $action = @{ kind='investigate'; text='Inspect the gate'; expected_turn=0 } | ConvertTo-Json
