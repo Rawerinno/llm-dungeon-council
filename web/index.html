@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>LLM Dungeon Council — Local RPG Lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p>Local RPG model laboratory <span class="version">v0.1.0</span></p></div></div>
+      <div class="connection"><p id="connection" role="status">Checking Ollama…</p><button id="refresh-status" class="quiet" type="button">Refresh</button></div>
+    </header>
+    <div class="layout">
+      <aside class="sidebar">
+        <section class="panel">
+          <h2>New campaign</h2>
+          <form id="create-form">
+            <label for="title">Campaign name</label>
+            <input id="title" maxlength="100" required value="The Vanishing Lanterns">
+            <label for="scenario">Scenario prompt</label>
+            <textarea id="scenario" rows="6" maxlength="3000" required></textarea>
+            <label for="location">Starting location</label>
+            <input id="location" maxlength="120" required value="Village crossroads">
+            <div class="pair">
+              <div><label for="mode">Inference</label><select id="mode"><option value="demo">Demo (no LLM)</option><option value="live">Local Ollama</option></select></div>
+              <div><label for="seed">World seed</label><input id="seed" type="number" min="0" max="2147483647" value="42" required></div>
+            </div>
+            <fieldset>
+              <legend>Game Masters</legend>
+              <div class="selection-actions"><button type="button" class="quiet" id="select-all">Select all</button><button type="button" class="quiet" id="select-none">Clear</button></div>
+              <div id="models" class="models"></div>
+            </fieldset>
+            <label for="concurrency">Concurrent requests</label>
+            <select id="concurrency"><option value="1">1 · sequential (recommended)</option><option value="2">2 · parallel</option><option value="3">3 · parallel</option></select>
+            <button type="submit" class="primary wide" id="create">Begin adventure</button>
+            <p id="create-status" class="status" role="status"></p>
+          </form>
+        </section>
+        <section class="panel"><div class="section-top"><h2>Saved campaigns</h2><button class="quiet" id="refresh-campaigns" type="button">Refresh</button></div><div id="campaigns" class="campaign-list"><p class="muted">No campaigns yet.</p></div></section>
+        <details class="panel rules"><summary>Original rules</summary>
+          <p>Start with 12 HP, 3 supplies, Lantern and Rope. The engine rolls the same seeded d20 for each branch on a shared turn.</p>
+          <dl><dt>Investigate / Talk</dt><dd>Successful check permits a clue.</dd><dt>Travel</dt><dd>Success permits a new location.</dd><dt>Challenge</dt><dd>Success permits an item; failure costs 2 HP.</dd><dt>Rest</dt><dd>Spend 1 supply to restore up to 3 HP.</dd></dl>
+          <p>Checks succeed at d20 + modifier ≥ 11. Investigate and challenge +2; talk and travel +1. Models cannot change HP or supplies. At 0 HP a branch ends.</p>
+        </details>
+      </aside>
+      <section class="workspace" aria-label="Campaign workspace">
+        <section id="empty" class="panel empty">
+          <div class="empty-mark" aria-hidden="true">✦</div>
+          <h2>A world awaits its Game Masters.</h2>
+          <p>Create a campaign with one model or select up to six to explore the same starting scenario in independent worlds.</p>
+          <p class="muted">Demo mode is fully offline and produces clearly labelled scripted responses. Switch to Local Ollama to compare actual models.</p>
+        </section>
+        <section id="active" hidden>
+          <div class="panel campaign-head">
+            <div class="section-top"><div><p class="eyebrow" id="campaign-mode"></p><h2 id="campaign-title"></h2></div><button id="export" class="secondary" type="button">Export JSON</button></div>
+            <p id="campaign-scenario" class="scenario"></p>
+            <div class="stats-strip"><div><span class="muted">Shared turn</span><strong id="turn-count">0</strong></div><div><span class="muted">Game Masters</span><strong id="model-count">0</strong></div><div><span class="muted">World seed</span><strong id="campaign-seed">0</strong></div></div>
+          </div>
+          <form id="action-form" class="panel action-form">
+            <div class="section-top"><h2>Player action</h2><span class="tag">Shared across branches</span></div>
+            <div class="action-fields"><div><label for="action-kind">Mechanical action</label><select id="action-kind"><option value="investigate">Investigate · +2</option><option value="talk">Talk · +1</option><option value="travel">Travel · +1</option><option value="challenge">Challenge · +2</option><option value="rest">Rest</option></select></div><div><label for="action-text">Describe what you do</label><textarea id="action-text" maxlength="600" rows="2" placeholder="I inspect the old bridge for clues." required></textarea></div></div>
+            <div class="section-top"><p id="turn-status" class="status" role="status"></p><button id="send" class="primary" type="submit">Take turn</button></div>
+          </form>
+          <div class="section-top branch-heading"><h2>Parallel adventures</h2><button class="quiet" id="toggle-history" type="button" aria-pressed="false">Show full history</button></div>
+          <div id="branches" class="branch-grid" aria-live="polite"></div>
+          <section class="panel metrics">
+            <h2>Model diagnostics</h2>
+            <p id="diagnostic-note" class="muted">Structured output, explicit event-validation failures and request timing. These are not scores of narrative quality.</p>
+            <div class="table-wrap"><table><thead><tr><th>Model</th><th>Attempts</th><th>Valid JSON</th><th>Rejected events</th><th>Invalid output</th><th>Inference errors</th><th>Accepted events</th><th>Mean latency</th></tr></thead><tbody id="metrics"></tbody></table></div>
+          </section>
+        </section>
+      </section>
+    </div>
+    <footer>All inference stays on local loopback. Campaigns are stored on this machine; export before sharing. Original ruleset · research prototype.</footer>
+  </main>
+</body>
+</html>
