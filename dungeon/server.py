@@ -1,0 +1,125 @@
+"""Loopback HTTP workbench. Start with python -m dungeon.server."""
+from __future__ import annotations
+import argparse
+import json
+import re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+from . import __version__, engine, ollama
+from .campaigns import Manager
+from .store import Store
+
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+          "/style.css": ("style.css", "text/css; charset=utf-8")}
+CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn)?$")
+
+def handler_for(manager, status=ollama.status):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "DungeonCouncil/0.1"
+        def log_message(self, fmt, *args):
+            # Avoid logging API payloads.
+            return
+        def respond(self, code, body, content_type="application/json; charset=utf-8"):
+            if not isinstance(body, bytes):
+                body = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        def error(self, code, message):
+            self.respond(code, {"error": message})
+        def allowed(self):
+            port = self.server.server_address[1]
+            hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+            if port == 80:
+                hosts |= {"127.0.0.1", "localhost"}
+            if len(self.headers.get_all("Host", [])) != 1 or self.headers.get("Host") not in hosts:
+                self.error(403, "Use the local loopback address.")
+                return False
+            origins = self.headers.get_all("Origin", [])
+            if len(origins) > 1 or (origins and origins[0] not in {"http://" + h for h in hosts}):
+                self.error(403, "Cross-origin requests are not allowed.")
+                return False
+            return True
+        def read_body(self):
+            sizes = self.headers.get_all("Content-Length", [])
+            if len(sizes) != 1 or not sizes[0].isdigit() or self.headers.get("Transfer-Encoding"):
+                raise ValueError("A valid Content-Length is required.")
+            length = int(sizes[0])
+            if not 1 <= length <= 32_768:
+                raise ValueError("Request body must be 1–32768 bytes.")
+            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                raise ValueError("Content-Type must be application/json.")
+            try:
+                return engine.strict_loads(self.rfile.read(length).decode("utf-8"))
+            except UnicodeError as exc:
+                raise ValueError("Invalid UTF-8.") from exc
+        def do_GET(self):
+            if not self.allowed():
+                return
+            path = urlsplit(self.path).path
+            if path in ASSETS:
+                name, mime = ASSETS[path]
+                return self.respond(200, (ROOT / "web" / name).read_bytes(), mime)
+            if path == "/api/status":
+                return self.respond(200, {"version": __version__, "catalog": engine.MODELS,
+                                          "ollama": status(), "rules": engine.RULES_VERSION,
+                                          "default_scenario": engine.DEFAULT_SCENARIO,
+                                          "default_title": engine.DEFAULT_TITLE, "default_location": engine.DEFAULT_LOCATION})
+            if path == "/api/campaigns":
+                return self.respond(200, {"campaigns": manager.store.list()})
+            if match := CAMPAIGN.fullmatch(path):
+                if not match.group(2):
+                    snapshot = manager.snapshot(match.group(1))
+                    if snapshot is not None:
+                        return self.respond(200, snapshot)
+            self.error(404, "Not found.")
+        def do_POST(self):
+            if not self.allowed():
+                return
+            path = urlsplit(self.path).path
+            try:
+                if path == "/api/campaigns":
+                    return self.respond(201, {"campaign": manager.create(self.read_body())})
+                if match := CAMPAIGN.fullmatch(path):
+                    if match.group(2):
+                        return self.respond(202, {"pending": manager.start(match.group(1), self.read_body())})
+                self.error(404, "Not found.")
+            except (ValueError, RecursionError) as exc:
+                self.error(400, str(exc))
+            except LookupError as exc:
+                self.error(404, str(exc))
+    return Handler
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--data", type=Path, default=ROOT / "data" / "campaigns.sqlite3")
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("Port must be 1–65535.")
+    manager = Manager(Store(args.data))
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for(manager))
+    print(f"LLM Dungeon Council {__version__} — http://127.0.0.1:{args.port}", flush=True)
+    print("Press Ctrl+C to stop. Completed turns are stored locally.", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+if __name__ == "__main__":
+    main()

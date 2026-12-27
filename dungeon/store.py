@@ -1,0 +1,32 @@
+"""SQLite repository; a completed shared turn is saved atomically."""
+import json
+import sqlite3
+from pathlib import Path
+
+class Store:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE IF NOT EXISTS campaigns (id TEXT PRIMARY KEY, title TEXT NOT NULL, updated TEXT NOT NULL, body TEXT NOT NULL)")
+    def connect(self):
+        return sqlite3.connect(self.path, timeout=10)
+    def create(self, campaign):
+        with self.connect() as db:
+            db.execute("INSERT INTO campaigns VALUES (?, ?, ?, ?)", (campaign["id"], campaign["title"], campaign["updated"], json.dumps(campaign, ensure_ascii=False)))
+    def get(self, ident):
+        with self.connect() as db:
+            row = db.execute("SELECT body FROM campaigns WHERE id=?", (ident,)).fetchone()
+            return json.loads(row[0]) if row else None
+    def list(self):
+        with self.connect() as db:
+            rows = db.execute("SELECT body FROM campaigns ORDER BY updated DESC").fetchall()
+        return [{k: c[k] for k in ("id", "title", "turn", "mode", "models", "updated")} for c in (json.loads(row[0]) for row in rows)]
+    def save(self, campaign, expected_turn):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT body FROM campaigns WHERE id=?", (campaign["id"],)).fetchone()
+            if row is None or json.loads(row[0])["turn"] != expected_turn:
+                raise ValueError("Campaign changed before save.")
+            db.execute("UPDATE campaigns SET title=?, updated=?, body=? WHERE id=?", (campaign["title"], campaign["updated"], json.dumps(campaign, ensure_ascii=False), campaign["id"]))

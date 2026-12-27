@@ -1,0 +1,166 @@
+"""Campaign lifecycle, bounded per-turn concurrency and archive metrics."""
+from __future__ import annotations
+import copy
+import concurrent.futures
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from . import __version__, engine, ollama
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+def create(payload, environment=None):
+    if not isinstance(payload, dict):
+        raise ValueError("Expected campaign object.")
+    models = engine.select_models(payload.get("models"))
+    mode = payload.get("mode", "demo")
+    if mode not in ("demo", "live"):
+        raise ValueError("Unknown mode.")
+    seed = payload.get("seed", 42)
+    if type(seed) is not int or not 0 <= seed <= 2**31 - 1:
+        raise ValueError("Seed must be an integer from 0 to 2147483647.")
+    concurrency = payload.get("concurrency", 1)
+    if type(concurrency) is not int or not 1 <= concurrency <= 3:
+        raise ValueError("Concurrency must be 1–3.")
+    title = engine.text(payload.get("title"), "Title", 1, 100)
+    scenario = engine.text(payload.get("scenario"), "Scenario", 1, 3000)
+    location = engine.text(payload.get("location"), "Location", 1, 120)
+    env = environment if mode == "live" else None
+    if mode == "live":
+        if not env or not env["available"]:
+            raise ValueError("Ollama is unavailable. Launch Ollama or choose Demo mode.")
+        missing = [m for m in models if not env["models"][m]["installed"]]
+        if missing:
+            raise ValueError("Install selected models first: " + ", ".join(missing))
+    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": engine.RULES_VERSION,
+            "id": uuid.uuid4().hex, "title": title, "scenario": scenario, "mode": mode,
+            "seed": seed, "concurrency": concurrency, "models": models, "environment": env,
+            "inference_settings": {"temperature": 0.5, "context_tokens": 8192, "output_tokens": 640,
+                                   "keep_alive_seconds": 0, "recent_history_turns": 6, "seed_policy": "campaign seed + turn"},
+            "created": now(), "updated": now(), "turn": 0, "actions": [], "branches": {
+                m: {"state": engine.initial_state(location), "history": []} for m in models}}
+
+def run_branch(campaign, model, action, generate=ollama.generate):
+    branch = campaign["branches"][model]
+    turn = campaign["turn"] + 1
+    state, mechanics = engine.resolve(branch["state"], campaign["seed"], turn, action["kind"])
+    started = time.perf_counter()
+    status, error, tokens = "ok", None, {}
+    narrative, choices, proposal, accepted = "", [], None, None
+    if branch["state"]["status"] != "active":
+        status = "skipped"
+        narrative = "This branch has already ended."
+    else:
+        try:
+            if campaign["mode"] == "demo":
+                raw = engine.demo_response(campaign, branch, action, mechanics, state)
+            else:
+                system, prompt = engine.prompt_payload(campaign, branch, action, mechanics, state)
+                raw, tokens = generate(model, system, prompt, campaign["seed"] + turn)
+            output = engine.parse_output(raw)
+            narrative, choices, proposal = output["narrative"], output["choices"], output["event"]
+            state, rejection = engine.apply_event(state, mechanics, proposal)
+            if rejection:
+                status, error = "rule_violation", rejection
+            elif proposal["kind"] != "none":
+                accepted = proposal
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            status, error = "invalid_output", "Model response was missing, malformed or exceeded limits."
+        except OSError:
+            status, error = "inference_error", "Local model request failed or timed out."
+        if not narrative:
+            narrative = "No valid narration was received. The engine outcome is still recorded."
+    latency = round(time.perf_counter() - started, 3) if status != "skipped" else None
+    return {"turn": turn, "action": copy.deepcopy(action), "state": state, "mechanics": mechanics,
+            "narrative": narrative, "choices": choices, "proposed_event": proposal,
+            "accepted_event": accepted, "status": status, "error": error, "latency_seconds": latency,
+            "tokens": tokens, "simulated": campaign["mode"] == "demo"}
+
+def validate_action(payload):
+    if not isinstance(payload, dict) or payload.get("kind") not in engine.ACTIONS:
+        raise ValueError("Choose a supported action type.")
+    return {"kind": payload["kind"], "text": engine.text(payload.get("text"), "Player action", 1, 600)}
+
+def metrics(campaign):
+    rows = []
+    for model, branch in campaign["branches"].items():
+        history = branch["history"]
+        attempted = [r for r in history if r["status"] != "skipped"]
+        times = [r["latency_seconds"] for r in attempted if r["latency_seconds"] is not None]
+        valid = sum(r["status"] in ("ok", "rule_violation") for r in attempted)
+        rows.append({"model": model, "turns": len(history), "attempted": len(attempted),
+                     "valid_json": valid, "rule_violations": sum(r["status"] == "rule_violation" for r in attempted),
+                     "invalid_outputs": sum(r["status"] == "invalid_output" for r in attempted),
+                     "inference_errors": sum(r["status"] == "inference_error" for r in attempted),
+                     "accepted_events": sum(r["accepted_event"] is not None for r in attempted),
+                     "mean_latency_seconds": round(sum(times)/len(times), 3) if times else None})
+    return rows
+
+class Manager:
+    """One shared turn at a time across the local app; SQLite stores completed turns."""
+    def __init__(self, store, generate=ollama.generate, status=ollama.status):
+        self.store, self.generate, self.status = store, generate, status
+        self.lock = threading.Lock()
+        self.pending = None
+        self.last_errors = {}
+    def create(self, payload):
+        env = self.status() if isinstance(payload, dict) and payload.get("mode") == "live" else None
+        c = create(payload, env)
+        self.store.create(c)
+        return c
+    def snapshot(self, ident):
+        with self.lock:
+            c = self.store.get(ident)
+            if c is None:
+                return None
+            pending = copy.deepcopy(self.pending) if self.pending and self.pending["campaign"] == ident else None
+            error = self.last_errors.get(ident)
+        return {"campaign": c, "pending": pending, "last_error": error, "metrics": metrics(c)}
+    def start(self, ident, payload):
+        action = validate_action(payload)
+        with self.lock:
+            if self.pending:
+                raise ValueError("A shared turn is already running. Wait for it to finish.")
+            campaign = self.store.get(ident)
+            if campaign is None:
+                raise LookupError("Campaign not found.")
+            if payload.get("expected_turn") != campaign["turn"] or type(payload.get("expected_turn")) is not int:
+                raise ValueError("Campaign changed. Refresh before sending another action.")
+            if campaign["turn"] >= engine.MAX_TURNS:
+                raise ValueError("Campaign has reached the 100-turn limit.")
+            if all(b["state"]["status"] != "active" for b in campaign["branches"].values()):
+                raise ValueError("All branches have ended. Create a new campaign.")
+            self.last_errors.pop(ident, None)
+            self.pending = {"campaign": ident, "turn": campaign["turn"] + 1, "total": len(campaign["models"]), "completed": []}
+            pending = copy.deepcopy(self.pending)
+            threading.Thread(target=self._run, args=(campaign, action), daemon=True).start()
+        return pending
+    def _run(self, campaign, action):
+        ident, expected = campaign["id"], campaign["turn"]
+        started = time.perf_counter()
+        try:
+            rows = {}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=campaign["concurrency"]) as pool:
+                tasks = {pool.submit(run_branch, campaign, model, action, self.generate): model for model in campaign["models"]}
+                for future in concurrent.futures.as_completed(tasks):
+                    model = tasks[future]
+                    rows[model] = future.result()
+                    with self.lock:
+                        self.pending["completed"].append(model)
+            for model, result in rows.items():
+                campaign["branches"][model]["state"] = result["state"]
+                campaign["branches"][model]["history"].append(result)
+            campaign["turn"] += 1
+            campaign["actions"].append({"turn": campaign["turn"], **action,
+                                        "wall_seconds": round(time.perf_counter()-started, 3)})
+            campaign["updated"] = now()
+            self.store.save(campaign, expected)
+        except Exception:
+            # Do not expose private prompt text, local paths or tracebacks to the browser.
+            with self.lock:
+                self.last_errors[ident] = "Turn could not be saved. No partial turn was committed; retry."
+        finally:
+            with self.lock:
+                self.pending = None
