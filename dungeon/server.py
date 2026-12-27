@@ -6,19 +6,24 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-from . import __version__, engine, ollama
+from . import __version__, engine, ollama, world
+from .art import ArtManager
 from .campaigns import Manager
 from .store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"),
-          "/style.css": ("style.css", "text/css; charset=utf-8")}
+          "/style.css": ("style.css", "text/css; charset=utf-8"),
+          "/art/briar-crossing.webp": ("art/briar-crossing.webp", "image/webp"),
+          "/art/rowan.webp": ("art/rowan.webp", "image/webp")}
 CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn)?$")
+ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait))?$")
 
-def handler_for(manager, status=ollama.status, launch_token=None):
+def handler_for(manager, status=ollama.status, launch_token=None, art_generator=None):
+    art = ArtManager(manager, art_generator) if art_generator else ArtManager(manager)
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DungeonCouncil/0.1"
+        server_version = "DungeonCouncil/" + __version__
         def log_message(self, fmt, *args):
             # Avoid logging API payloads.
             return
@@ -77,15 +82,22 @@ def handler_for(manager, status=ollama.status, launch_token=None):
                 return self.respond(200, {"app": "llm-dungeon-council", "token": launch_token})
             if path == "/api/status":
                 return self.respond(200, {"version": __version__, "catalog": engine.MODELS,
-                                          "ollama": status(), "rules": engine.RULES_VERSION,
+                                          "ollama": status(), "rules": world.RULES_VERSION, "archetypes": world.ARCHETYPES, "default_character": world.character({}), "default_quest": world.DEFAULT_QUEST,
                                           "default_scenario": engine.DEFAULT_SCENARIO,
                                           "default_title": engine.DEFAULT_TITLE, "default_location": engine.DEFAULT_LOCATION})
             if path == "/api/campaigns":
                 return self.respond(200, {"campaigns": manager.store.list()})
+            if match := ART.fullmatch(path):
+                if match.group(2):
+                    data = art.image(match.group(1), match.group(2))
+                    if data is not None:
+                        return self.respond(200, data, "image/png")
+                return self.error(404, "Artwork not found.")
             if match := CAMPAIGN.fullmatch(path):
                 if not match.group(2):
                     snapshot = manager.snapshot(match.group(1))
                     if snapshot is not None:
+                        snapshot["art"] = art.snapshot(match.group(1))
                         return self.respond(200, snapshot)
             self.error(404, "Not found.")
         def do_POST(self):
@@ -95,6 +107,11 @@ def handler_for(manager, status=ollama.status, launch_token=None):
             try:
                 if path == "/api/campaigns":
                     return self.respond(201, {"campaign": manager.create(self.read_body())})
+                if match := ART.fullmatch(path):
+                    if not match.group(2):
+                        self.read_body()
+                        art.start(match.group(1))
+                        return self.respond(202, {"status": "generating"})
                 if match := CAMPAIGN.fullmatch(path):
                     if match.group(2):
                         return self.respond(202, {"pending": manager.start(match.group(1), self.read_body())})

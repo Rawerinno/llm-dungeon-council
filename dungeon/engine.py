@@ -68,7 +68,7 @@ def die(seed, turn):
     value = hashlib.sha256(f"{RULES_VERSION}:{seed}:{turn}".encode()).digest()
     return int.from_bytes(value[:8], "big") % 20 + 1
 
-def resolve(state, seed, turn, kind):
+def resolve(state, seed, turn, kind, modifiers=None):
     """One bounded action per turn. Fixed rules and dice are shared by all branches."""
     if kind not in ACTIONS:
         raise ValueError("Unknown action type.")
@@ -88,7 +88,7 @@ def resolve(state, seed, turn, kind):
                        "success": True, "summary": f"Restored {s['hp']-old} HP; spent one supply.", "allowed_event": "none"}
         return s, {"kind": kind, "roll": None, "modifier": None, "target": None,
                    "success": False, "summary": "No supplies remain; rest cannot restore HP.", "allowed_event": "none"}
-    mods = {"investigate": 2, "talk": 1, "travel": 1, "challenge": 2}
+    mods = modifiers if modifiers is not None else {"investigate": 2, "talk": 1, "travel": 1, "challenge": 2}
     rewards = {"investigate": "clue", "talk": "clue", "travel": "location", "challenge": "item"}
     roll = die(seed, turn)
     mod = mods[kind]

@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
-from . import __version__, engine, ollama
+from . import __version__, engine, ollama, world
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -34,18 +34,21 @@ def create(payload, environment=None):
         missing = [m for m in models if not env["models"][m]["installed"]]
         if missing:
             raise ValueError("Install selected models first: " + ", ".join(missing))
-    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": engine.RULES_VERSION,
+    hero = world.character(payload)
+    blueprint = world.blueprint(payload, scenario, location)
+    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": world.RULES_VERSION, "character": hero, "starting_world": blueprint,
             "id": uuid.uuid4().hex, "title": title, "scenario": scenario, "mode": mode,
             "seed": seed, "concurrency": concurrency, "models": models, "environment": env,
             "inference_settings": {"temperature": 0.5, "context_tokens": 8192, "output_tokens": 640,
                                    "keep_alive_seconds": 0, "recent_history_turns": 6, "seed_policy": "campaign seed + turn"},
             "created": now(), "updated": now(), "turn": 0, "actions": [], "branches": {
-                m: {"state": engine.initial_state(location), "history": []} for m in models}}
+                m: {"state": world.initial_state(location, hero, blueprint), "history": []} for m in models}}
 
 def run_branch(campaign, model, action, generate=ollama.generate):
     branch = campaign["branches"][model]
     turn = campaign["turn"] + 1
-    state, mechanics = engine.resolve(branch["state"], campaign["seed"], turn, action["kind"])
+    rules = world if campaign.get("rules") == world.RULES_VERSION else engine
+    state, mechanics = rules.resolve(branch["state"], campaign["seed"], turn, action["kind"])
     started = time.perf_counter()
     status, error, tokens = "ok", None, {}
     narrative, choices, proposal, accepted = "", [], None, None
@@ -55,13 +58,13 @@ def run_branch(campaign, model, action, generate=ollama.generate):
     else:
         try:
             if campaign["mode"] == "demo":
-                raw = engine.demo_response(campaign, branch, action, mechanics, state)
+                raw = rules.demo_response(campaign, branch, action, mechanics, state)
             else:
-                system, prompt = engine.prompt_payload(campaign, branch, action, mechanics, state)
+                system, prompt = rules.prompt_payload(campaign, branch, action, mechanics, state)
                 raw, tokens = generate(model, system, prompt, campaign["seed"] + turn)
-            output = engine.parse_output(raw)
+            output = rules.parse_output(raw)
             narrative, choices, proposal = output["narrative"], output["choices"], output["event"]
-            state, rejection = engine.apply_event(state, mechanics, proposal)
+            state, rejection = rules.apply_event(state, mechanics, proposal)
             if rejection:
                 status, error = "rule_violation", rejection
             elif proposal["kind"] != "none":
@@ -104,6 +107,7 @@ class Manager:
         self.store, self.generate, self.status = store, generate, status
         self.lock = threading.Lock()
         self.pending = None
+        self.art_pending = None
         self.last_errors = {}
     def create(self, payload):
         env = self.status() if isinstance(payload, dict) and payload.get("mode") == "live" else None
@@ -121,8 +125,8 @@ class Manager:
     def start(self, ident, payload):
         action = validate_action(payload)
         with self.lock:
-            if self.pending:
-                raise ValueError("A shared turn is already running. Wait for it to finish.")
+            if self.pending or self.art_pending:
+                raise ValueError("A shared turn or image job is already running. Wait for it to finish.")
             campaign = self.store.get(ident)
             if campaign is None:
                 raise LookupError("Campaign not found.")

@@ -3,6 +3,7 @@ import json
 import urllib.error
 import urllib.request
 from .engine import MODELS, SCHEMA, strict_loads
+from . import world
 
 BASE = "http://127.0.0.1:11434"
 
@@ -36,9 +37,13 @@ def status():
 def generate(model, system, prompt, seed):
     if model not in MODELS:
         raise ValueError("Unsupported model.")
+    try:
+        schema = world.SCHEMA if json.loads(prompt).get("rules") == world.RULES_VERSION else SCHEMA
+    except (ValueError, TypeError, AttributeError):
+        schema = SCHEMA
     payload = {"model": model, "messages": [{"role": "system", "content": system},
                                           {"role": "user", "content": prompt}],
-               "format": SCHEMA, "stream": False, "keep_alive": 0,
+               "format": schema, "stream": False, "keep_alive": 0,
                "options": {"seed": seed % (2**31 - 1), "temperature": 0.5, "num_ctx": 8192, "num_predict": 640}}
     if model.startswith("qwen3:"):
         payload["think"] = False

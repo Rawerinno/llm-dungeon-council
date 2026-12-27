@@ -78,7 +78,7 @@ class RulesTests(unittest.TestCase):
     def test_rule_violation_and_invalid_model(self):
         c=create(setup_payload("live"),fake_env())
         action={"kind":"rest","text":"Rest at the gate."}
-        r=run_branch(c,M[0],action,lambda *args:(valid({"kind":"item","detail":"Sword"}),{}))
+        r=run_branch(c,M[0],action,lambda *args:(valid({"kind":"item","target":"","detail":"Sword"}),{}))
         self.assertEqual(r["status"],"rule_violation");self.assertNotIn("Sword",r["state"]["inventory"])
         r=run_branch(c,M[0],action,lambda *args:("not JSON",{}))
         self.assertEqual(r["status"],"invalid_output");self.assertEqual(r["state"]["supplies"],2)
@@ -123,7 +123,7 @@ class ManagerTests(unittest.TestCase):
         c=self.manager.create(setup_payload("live"));ident=c["id"]
         entered=threading.Event();release=threading.Event()
         def gen(*args):
-            entered.set();release.wait(2);return valid(),{}
+            entered.set();release.wait(2);return valid({"kind":"none","target":"","detail":""}),{}
         self.manager.generate=gen
         self.manager.start(ident,{"kind":"talk","text":"Ask","expected_turn":0});self.assertTrue(entered.wait(1))
         with self.assertRaises(ValueError):self.manager.start(ident,{"kind":"talk","text":"Ask","expected_turn":0})
@@ -137,7 +137,7 @@ class ManagerTests(unittest.TestCase):
         calls=[]
         def gen(model,system,prompt,seed):
             calls.append((model,json.loads(prompt),seed))
-            return valid(),{"eval_count":8}
+            return valid({"kind":"none","target":"","detail":""}),{"eval_count":8}
         self.manager.generate=gen
         for turn in range(2):
             self.manager.start(ident,{"kind":"talk","text":"Ask","expected_turn":turn})

@@ -23,13 +23,14 @@ try {
     if ($status.app -ne 'llm-dungeon-council' -or $status.token -ne $info.token) { throw 'Wrong local service.' }
     $html = Invoke-WebRequest "$origin/" -UseBasicParsing -TimeoutSec 5
     if ($html.Content -notmatch 'Dungeon Council') { throw 'Missing packaged HTML.' }
-    foreach ($asset in @('app.js','style.css')) {
+    foreach ($asset in @('app.js','style.css','art/briar-crossing.webp','art/rowan.webp')) {
         $assetResponse = Invoke-WebRequest "$origin/$asset" -UseBasicParsing -TimeoutSec 5
         if ($assetResponse.StatusCode -ne 200 -or $assetResponse.Content.Length -lt 100) { throw "Missing $asset" }
     }
     $payload = @{ title='Windows package smoke'; scenario='A remote village.'; location='Gate'; models=@('llama3.2:3b','qwen3:4b'); mode='demo'; seed=42; concurrency=1 } | ConvertTo-Json
     $created = Invoke-RestMethod "$origin/api/campaigns" -Method Post -ContentType 'application/json' -Body $payload
     $id = $created.campaign.id
+    if ($created.campaign.rules -ne "lantern-rules-v2" -or $created.campaign.character.name -ne "Rowan") { throw "Missing v2 campaign character." }
     $action = @{ kind='investigate'; text='Inspect the gate'; expected_turn=0 } | ConvertTo-Json
     Invoke-RestMethod "$origin/api/campaigns/$id/turn" -Method Post -ContentType 'application/json' -Body $action | Out-Null
     $turn = $null
