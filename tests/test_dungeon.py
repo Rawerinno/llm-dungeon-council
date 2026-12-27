@@ -181,4 +181,44 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(len(x["metrics"]),2)
         self.assertEqual(self.req("/api/campaigns/"+ident+"/turn","POST",{"kind":"fly","text":"Fly","expected_turn":1})[0],400)
 
+    def test_confirmed_campaign_deletion(self):
+        c=self.manager.create(setup_payload(models=M[:1]));ident=c["id"]
+        keep=self.manager.create(setup_payload(models=M[:1]));other=keep["id"]
+        folder=Path(self.temp.name)/"art"/ident;folder.mkdir(parents=True)
+        (folder/"world.png").write_bytes(b"fixture")
+        other_folder=Path(self.temp.name)/"art"/other;other_folder.mkdir();(other_folder/"world.png").write_bytes(b"keep")
+        for cid in (ident,other):
+            self.manager.store.save_rating(cid,{"model":M[0],"turn":1})
+            self.manager.store.save_memory_result(cid,{"model":M[0],"turn":1})
+        path="/api/campaigns/"+ident
+        self.assertEqual(self.req(path+"/delete")[0],404)
+        self.assertEqual(self.req(path+"/delete","POST",{"confirm":False,"expected_turn":0})[0],400)
+        self.assertEqual(self.req(path+"/delete","POST",{"confirm":True,"expected_turn":1})[0],400)
+        self.assertEqual(self.req(path+"/delete","POST",{"confirm":True,"expected_turn":0},{"Origin":"https://evil.example"})[0],403)
+        with self.manager.lock:self.manager.art_pending={"campaign":ident}
+        self.assertEqual(self.req(path+"/delete","POST",{"confirm":True,"expected_turn":0})[0],400)
+        with self.manager.lock:self.manager.art_pending=None
+        self.assertTrue(folder.exists())
+        self.assertEqual(self.req(path+"/delete","POST",{"confirm":True,"expected_turn":0})[0],200)
+        self.assertFalse(folder.exists())
+        self.assertEqual(self.req(path)[0],404)
+        self.assertEqual(self.req(path+"/art/world")[0],404)
+        self.assertEqual(self.manager.store.ratings(ident),[])
+        self.assertEqual(self.manager.store.memory_results(ident),[])
+        self.assertEqual(self.req(path+"/delete","POST",{"confirm":True,"expected_turn":0})[0],404)
+        self.assertTrue(other_folder.exists())
+        self.assertEqual(self.req("/api/campaigns/"+other)[0],200)
+        self.assertEqual(len(self.manager.store.ratings(other)),1)
+
+    def test_benchmark_campaign_protected(self):
+        from dungeon.benchmark import build
+        b=build({"models":M[:1],"suite":"quick","mode":"demo"})
+        self.manager.store.create_benchmark(b)
+        case=b["cases"][0]
+        c=self.manager.create(setup_payload(models=M[:1]),benchmark_ref={"id":b["id"],"case":0,"campaign_id":case["campaign_id"]})
+        ident=c["id"]
+        self.assertEqual(self.req("/api/campaigns/"+ident+"/delete","POST",{"confirm":True,"expected_turn":0})[0],400)
+        self.assertIsNotNone(self.manager.store.get(ident))
+        self.assertTrue(next(x for x in self.manager.store.list() if x["id"]==ident)["benchmark"])
+
 if __name__=="__main__":unittest.main()

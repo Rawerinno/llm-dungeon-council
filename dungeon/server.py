@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -19,7 +20,7 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/Image-Setup.cmd": ("Image-Setup.cmd", "application/octet-stream"),
           "/Intel-Image-Setup.cmd": ("Intel-Image-Setup.cmd", "application/octet-stream"),
           "/style.css": ("style.css", "text/css; charset=utf-8")}
-CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn)?$")
+CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn|/delete)?$")
 ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|stop|settings))?$")
 BENCHMARK = re.compile(r"^/api/benchmarks/([0-9a-f]{32})(?:/(pause|resume|report.csv))?$")
 MEMORY = re.compile(r"^/api/campaigns/([0-9a-f]{32})/memory$")
@@ -116,6 +117,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                 if backend not in ("intel","webui"):return self.error(400,"Unknown image engine.")
                 return self.respond(200, art.check(backend))
             if match := EVENT_ART.fullmatch(path):
+                if manager.store.get(match.group(1)) is None:return self.error(404,"Campaign not found.")
                 data = art.event_image(match.group(1), int(match.group(2)), int(match.group(3)), match.group(4) or "outcome")
                 if data is not None:
                     return self.respond(200, data, "image/png")
@@ -124,6 +126,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                 return self.respond(200, {"campaigns": manager.store.list()})
             if match := ART.fullmatch(path):
                 if match.group(2):
+                    if manager.store.get(match.group(1)) is None:return self.error(404,"Campaign not found.")
                     data = art.image(match.group(1), match.group(2))
                     if data is not None:
                         return self.respond(200, data, "image/png")
@@ -185,6 +188,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                             with manager.lock:
                                 if manager.pending or manager.art_pending or manager.batch_owner or manager.memory_pending:raise ValueError("Wait for the current job.")
                                 c=manager.store.get(match.group(1))
+                                if c is None:raise LookupError("Campaign not found.")
                                 c["illustrations"]=illustration_settings({"illustrations":payload})
                                 manager.store.save(c,c["turn"])
                             return self.respond(200,{"saved":True})
@@ -199,14 +203,37 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                     self.read_body();mem.start(match.group(1));return self.respond(202,{"status":"running"})
                 if match := RESEARCH.fullmatch(path):
                     if match.group(2) == "review":
-                        c = manager.store.get(match.group(1))
-                        if c is None:
-                            return self.error(404,"Campaign not found.")
-                        rating = research.validate_rating(c,self.read_body())
-                        manager.store.save_rating(c["id"],rating)
+                        payload=self.read_body()
+                        with manager.lock:
+                            c = manager.store.get(match.group(1))
+                            if c is None:
+                                return self.error(404,"Campaign not found.")
+                            rating = research.validate_rating(c,payload)
+                            manager.store.save_rating(c["id"],rating)
                         return self.respond(200,{"saved":True})
                 if match := CAMPAIGN.fullmatch(path):
-                    if match.group(2):
+                    if match.group(2)=="/delete":
+                        payload=self.read_body()
+                        if not isinstance(payload,dict) or payload.get("confirm") is not True:
+                            raise ValueError("Confirm permanent deletion first.")
+                        ident=match.group(1)
+                        with manager.lock:
+                            if manager.pending or manager.art_pending or manager.batch_owner or manager.memory_pending:
+                                raise ValueError("Wait for the current model, image or benchmark job before deleting a campaign.")
+                            manager.store.delete_campaign(ident,payload.get("expected_turn"))
+                            manager.last_errors.pop(ident,None)
+                            art.errors.pop(ident,None)
+                            # No image worker can run while the lock is held. Only
+                            # the exact validated campaign directory is affected.
+                            target=art.root / ident
+                            try:
+                                if target.is_symlink():target.unlink()
+                                elif target.exists():shutil.rmtree(target)
+                                warning=None
+                            except OSError:
+                                warning="Campaign deleted, but some local image files could not be removed."
+                        return self.respond(200,{"deleted":True,"warning":warning})
+                    if match.group(2)=="/turn":
                         require_live_campaign(match.group(1))
                         return self.respond(202, {"pending": manager.start(match.group(1), self.read_body())})
                 self.error(404, "Not found.")

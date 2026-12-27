@@ -32,7 +32,27 @@ class Store:
     def list(self):
         with self.connect() as db:
             rows = db.execute("SELECT body FROM campaigns ORDER BY updated DESC").fetchall()
-        return [{k: c[k] for k in ("id", "title", "turn", "mode", "models", "updated")} for c in (json.loads(row[0]) for row in rows)]
+        return [{**{k: c[k] for k in ("id", "title", "turn", "mode", "models", "updated")}, "benchmark":bool(c.get("benchmark"))} for c in (json.loads(row[0]) for row in rows)]
+    def delete_campaign(self, ident, expected_turn):
+        """Remove a standalone campaign and its research rows atomically."""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT body FROM campaigns WHERE id=?", (ident,)).fetchone()
+            if row is None:
+                raise LookupError("Campaign not found.")
+            c=json.loads(row[0])
+            if c.get("benchmark"):
+                raise ValueError("This campaign belongs to a benchmark and cannot be deleted separately.")
+            # Protect benchmark cases even if a legacy campaign lacks its marker.
+            for (raw,) in db.execute("SELECT body FROM benchmarks"):
+                if any(case.get("campaign_id")==ident for case in json.loads(raw).get("cases", [])):
+                    raise ValueError("This campaign belongs to a benchmark and cannot be deleted separately.")
+            if type(expected_turn) is not int or expected_turn!=c["turn"]:
+                raise ValueError("Campaign changed. Refresh and confirm deletion again.")
+            db.execute("DELETE FROM ratings WHERE campaign_id=?", (ident,))
+            db.execute("DELETE FROM memory_checks WHERE campaign_id=?", (ident,))
+            db.execute("DELETE FROM campaigns WHERE id=?", (ident,))
+
     def save(self, campaign, expected_turn):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")

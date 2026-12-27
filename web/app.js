@@ -1,6 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const el=(tag,content='',cls='')=>{const n=document.createElement(tag);if(cls)n.className=cls;n.textContent=String(content);return n;};
+let deleteCandidate=null,deleting=false,diceTurnSeen=null,diceKey=null,diceTimer=null,diceAudio=null,diceMuted=false;
+try{diceMuted=localStorage.getItem("dungeon-dice-muted")==="true";}catch(_){}
 let imageSettingsKey=null,screen="new",researchView="evaluation",benchmarkChosen=new Set();
 const worldPanels=new Map();
 let benchmarkCatalog=null,benchmarkActive=null,benchmarkData=null,benchmarkPoll=null,benchmarkToken=0,imageReady=false,equipment={},branchFocus="",catalog={},archetypes={},defaultScenario="",defaultCharacter={},ollama=null,chosen=new Set(),activeId=null,current=null,isLoading=false,isSending=false,isArtSending=false,poll=null,historyOpen=false,selectionToken=0;
@@ -99,11 +101,35 @@ async function listCampaigns(){
   if(!x.campaigns.length)box.append(el('p','No campaigns yet.','muted'));
   for(const c of x.campaigns){
    const b=el('button','','saved'+(c.id===activeId?' active':''));b.type='button';
-   b.append(el('span',c.title),el('small',c.models.length+' GM · Turn '+c.turn));b.onclick=()=>openCampaign(c.id);box.append(b);
+   b.append(el('span',c.title),el('small',c.models.length+' GM · Turn '+c.turn));b.onclick=()=>openCampaign(c.id);
+   const item=el('div','','saved-row');item.append(b);
+   if(!c.benchmark){const remove=el('button','×','delete-saved');remove.type='button';remove.title='Delete campaign';remove.setAttribute('aria-label','Delete '+c.title);remove.onclick=()=>confirmCampaignDeletion(c);item.append(remove);}
+   box.append(item);
   }
   return x.campaigns;
  }catch(e){$('campaigns').replaceChildren(el('p',e.message,'status error'));return [];}
 }
+function confirmCampaignDeletion(c){
+ if(deleting)return;deleteCandidate=c;
+ $('delete-campaign-name').textContent=c.title+' · Turn '+c.turn;
+ $('delete-error').hidden=true;$('delete-error').textContent='';
+ $('delete-campaign-dialog').showModal();$('cancel-delete').focus();
+}
+function cancelDeletion(){if(!deleting){deleteCandidate=null;$('delete-campaign-dialog').close();}}
+$('cancel-delete').onclick=cancelDeletion;
+$('delete-campaign-dialog').addEventListener('cancel',e=>{e.preventDefault();cancelDeletion();});
+$('confirm-delete').onclick=async()=>{
+ if(!deleteCandidate||deleting)return;const c=deleteCandidate;
+ deleting=true;$('confirm-delete').disabled=true;$('cancel-delete').disabled=true;
+ $('delete-error').hidden=true;$('confirm-delete').textContent='Deleting…';
+ try{
+  const result=await api('/api/campaigns/'+c.id+'/delete','POST',{confirm:true,expected_turn:c.turn});
+  if(activeId===c.id){stopPoll();selectionToken++;activeId=null;current=null;worldPanels.clear();resetDice();$('review-panel').hidden=true;$('research-summary').hidden=true;setBlindUI(false);try{localStorage.removeItem('dungeon-active');}catch(_){}showScreen('new',true);}
+  deleteCandidate=null;$('delete-campaign-dialog').close();await listCampaigns();
+  $('campaign-list-status').hidden=false;message('campaign-list-status',result.warning||'Campaign deleted.',!!result.warning);
+ }catch(e){$('delete-error').hidden=false;message('delete-error',e.message,true);}
+ finally{deleting=false;$('confirm-delete').disabled=false;$('cancel-delete').disabled=false;$('confirm-delete').textContent='Delete campaign';}
+};
 $('refresh-campaigns').onclick=listCampaigns;
 $('create-form').onsubmit=async ev=>{
  ev.preventDefault();if(isLoading||chosen.size!==1){message('create-status','Choose one installed Game Master.',true);return;}
@@ -183,7 +209,7 @@ async function initializeBenchmarks(){
 }
 function stopPoll(){if(poll!==null){clearTimeout(poll);poll=null;}}
 async function openCampaign(id){
- stopPoll();activeId=id;current=null;worldPanels.clear();historyOpen=false;screen='play';$('toggle-history').textContent='History';$('toggle-history').setAttribute('aria-pressed','false');
+ stopPoll();resetDice();activeId=id;current=null;worldPanels.clear();historyOpen=false;screen='play';$('toggle-history').textContent='History';$('toggle-history').setAttribute('aria-pressed','false');
  const token=++selectionToken;branchFocus='';$('action-kind').value='auto';$('manual-action-controls').open=false;$('send').disabled=true;
  $('review-panel').hidden=true;$('research-summary').hidden=true;setBlindUI(false);$('review-toggle').textContent='Open blind review';$('reveal-research').textContent='Show model comparison';$('review-cards').replaceChildren();message('review-status','');message('turn-status','Loading…');
  try{localStorage.setItem('dungeon-active',id);}catch(_){}
@@ -376,12 +402,62 @@ function renderMemory(snapshot){
 }
 $('memory-check').onclick=async()=>{if(!current)return;try{$('memory-check').disabled=true;await api('/api/campaigns/'+activeId+'/memory','POST',{});await loadSnapshot();}catch(e){message('memory-status',e.message,true);$('memory-check').disabled=false;}};
 
+function updateDiceSound(){
+ const button=$('dice-sound');button.textContent=diceMuted?'Sound off':'Sound on';button.setAttribute('aria-pressed',String(!diceMuted));button.setAttribute('aria-label',diceMuted?'Enable dice sound':'Mute dice sound');
+}
+function unlockDiceAudio(){
+ if(diceMuted)return;
+ try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;if(!diceAudio)diceAudio=new Audio();if(diceAudio.state==='suspended')diceAudio.resume().catch(()=>{});}catch(_){}
+}
+$('dice-sound').onclick=()=>{diceMuted=!diceMuted;try{localStorage.setItem('dungeon-dice-muted',String(diceMuted));}catch(_){}updateDiceSound();if(!diceMuted)unlockDiceAudio();};
+updateDiceSound();
+function playDiceSound(){
+ if(diceMuted||!diceAudio||diceAudio.state!=='running')return;
+ try{
+  const audio=diceAudio,now=audio.currentTime;
+  // Three light polyhedral impacts, followed by a low wooden settling tap.
+  // Filtered noise, not music; each envelope lasts under 100ms.
+  const taps=[{at:0.02,vol:.09,frequency:2300},{at:.13,vol:.075,frequency:1800},{at:.27,vol:.065,frequency:2700},{at:.43,vol:.11,frequency:1050},{at:.64,vol:.07,frequency:850}];
+  for(const tap of taps){
+   const duration=.085,n=Math.ceil(audio.sampleRate*duration),buffer=audio.createBuffer(1,n,audio.sampleRate),samples=buffer.getChannelData(0);
+   for(let j=0;j<n;j++)samples[j]=(Math.random()*2-1)*Math.exp(-j/n*7);
+   const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();source.buffer=buffer;filter.type='bandpass';filter.frequency.value=tap.frequency;filter.Q.value=1.1;gain.gain.value=tap.vol;
+   source.connect(filter);filter.connect(gain);gain.connect(audio.destination);source.start(now+tap.at);source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();};
+  }
+ }catch(_){} // Audio is optional; the committed result always remains visible.
+}
+function resetDice(){
+ if(diceTimer!==null){clearTimeout(diceTimer);diceTimer=null;}
+ diceTurnSeen=null;diceKey=null;$('dice-result').hidden=true;$('dice-poly').classList.remove('rolling','landed');$('dice-announce').textContent='';
+}
+function renderDice(c){
+ const turn=c.turn,previous=diceTurnSeen;diceTurnSeen=turn;
+ const model=c.models.length===1?c.models[0]:branchFocus;
+ const row=model?c.branches[model]?.history.at(-1):null,m=row?.mechanics;
+ const key=model&&row?c.id+':'+model+':'+row.turn:null;
+ if(diceKey===key)return;
+ if(diceTimer!==null){clearTimeout(diceTimer);diceTimer=null;}
+ diceKey=key;const panel=$('dice-result'),die=$('dice-poly');
+ panel.hidden=!Number.isInteger(m?.roll)||m.roll<1||m.roll>20;
+ die.classList.remove('rolling','landed');if(panel.hidden)return;
+ const modifier=Number.isInteger(m.modifier)?m.modifier:0;
+ const total=m.roll+modifier,expression=m.roll+(modifier<0?' − '+Math.abs(modifier):' + '+modifier)+' = '+total+(Number.isInteger(m.target)?' · DC '+m.target:'');
+ const result=m.success?'Success':'Failed';
+ $('dice-turn').textContent='Turn '+row.turn;
+ panel.classList.toggle('success',!!m.success);panel.classList.toggle('failed',!m.success);
+ const settle=()=>{diceTimer=null;die.classList.remove('rolling');die.classList.add('landed');$('dice-face').textContent=String(m.roll);$('dice-outcome').textContent=result;$('dice-math').textContent=expression;$('dice-announce').textContent='D20 rolled '+m.roll+'. '+expression+'. '+result+'.';};
+ const animate=previous!==null&&turn>previous&&screen==='play'&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(animate){$('dice-face').textContent='';$('dice-outcome').textContent='Rolling…';$('dice-math').textContent='';$('dice-announce').textContent='';void die.offsetWidth;die.classList.add('rolling');playDiceSound();diceTimer=setTimeout(settle,840);}
+ else settle();
+}
+
 function render(snapshot){
  const {campaign:c,pending,metrics}=snapshot;const artBusy=!!snapshot.art?.busy||isArtSending;const artBlocking=!!(snapshot.art?.blocking??snapshot.art?.busy)||isArtSending;const memoryBusy=!!snapshot.memory?.pending;
  showScreen(screen);
  $('campaign-title').textContent=c.title;$('campaign-scenario').textContent=c.scenario;
  $('campaign-mode').textContent=c.mode==='demo'?'Archived simulation':'Live Ollama · '+c.models.length+' Game Master'+(c.models.length===1?'':'s');
  renderHero(c,snapshot.art,pending);
+ renderDice(c);
  $('review-toggle').disabled=!c.turn;$('export-research').disabled=!c.turn;$('reveal-research').disabled=!c.turn;
  const oldReview=$('review-turn').value;if($('review-turn').options.length!==c.turn){$('review-turn').replaceChildren();for(let t=c.turn;t>=1;t--){const o=el('option','Turn '+t);o.value=String(t);$('review-turn').append(o);}if(oldReview&&Number(oldReview)<=c.turn)$('review-turn').value=oldReview;}
  $('turn-count').textContent=c.turn;$('model-count').textContent=c.models.length;$('campaign-seed').textContent=c.seed;
@@ -430,7 +506,7 @@ function render(snapshot){
   for(const row of (historyOpen?b.history:b.history.slice(-1))){
    const entry=el('div','','turn-entry');
    entry.append(el('p','TURN '+row.turn+(row.simulated?' · DEMO':''),'turn-meta'),el('p',row.action.text,'action-summary'),el('p',row.display_narrative||row.narrative,'narration'));
-   if(Number.isInteger(row.mechanics.roll)){const result=el('p',(row.mechanics.success?'Success':'Failed')+' · d20 '+row.mechanics.roll+(Number.isInteger(row.mechanics.modifier)?' + '+row.mechanics.modifier:''),'roll-result');entry.insertBefore(result,entry.lastChild);}else if(row.action.kind==='routine'){entry.insertBefore(el('p',row.mechanics.success?'No roll needed':'Action blocked','roll-result'),entry.lastChild);}
+   if(Number.isInteger(row.mechanics.roll)&&(row!==last||c.models.length>1)){const result=el('p',(row.mechanics.success?'Success':'Failed')+' · d20 '+row.mechanics.roll+(Number.isInteger(row.mechanics.modifier)?' + '+row.mechanics.modifier:''),'roll-result');entry.insertBefore(result,entry.lastChild);}else if(row.action.kind==='routine'){entry.insertBefore(el('p',row.mechanics.success?'No roll needed':'Action blocked','roll-result'),entry.lastChild);}
    const turnDetails=el('details','','turn-details');turnDetails.append(el('summary','Turn details'),el('p',row.action.kind+' · '+row.mechanics.summary,'outcome'));if(row.display_narrative&&row.display_narrative!==row.narrative)turnDetails.append(el('p',row.narrative,'narration'));
    if(row.accepted_event)turnDetails.append(el('p','Accepted '+row.accepted_event.kind+': '+(row.accepted_event.target?row.accepted_event.target+' — ':'')+row.accepted_event.detail,'outcome'));
    if(row.error)entry.append(el('p',row.error,'problem'));
@@ -462,6 +538,7 @@ function render(snapshot){
 $('action-form').onsubmit=async ev=>{
  ev.preventDefault();if(!current||current.pending||(current.art?.blocking??current.art?.busy)||isArtSending||isSending)return;
  const id=activeId,token=selectionToken;
+ unlockDiceAudio();
  isSending=true;$('send').disabled=true;message('turn-status','Submitting action…');
  try{
   await api('/api/campaigns/'+id+'/turn','POST',{kind:$('action-kind').value,text:$('action-text').value,expected_turn:current.campaign.turn,art_model:branchFocus||current.campaign.models[0],...(['buy','sell','equip'].includes($('action-kind').value)?{item_id:$('trade-item').value}:{})});
