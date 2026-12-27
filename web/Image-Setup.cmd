@@ -25,8 +25,9 @@ if not exist "%DEST%" (
   if errorlevel 1 goto failed
 )
 if not exist "%DEST%\webui.bat" goto failed
-git -C "%DEST%" remote get-url origin | findstr /X /C:"https://github.com/AUTOMATIC1111/stable-diffusion-webui.git" >nul
-if errorlevel 1 goto failed
+set "ORIGIN="
+for /f "delims=" %%R in ('git -C "%DEST%" remote get-url origin 2^>nul') do set "ORIGIN=%%R"
+if /I not "%ORIGIN%"=="https://github.com/AUTOMATIC1111/stable-diffusion-webui.git" goto failed
 echo.
 echo Starting WebUI with the API enabled on loopback port 7860.
 echo The initial dependency and model installation can take a long time.
@@ -37,6 +38,12 @@ if errorlevel 2 exit /b 0
 pushd "%DEST%"
 set "PYTHON=%PYTHON_EXE%"
 set "COMMANDLINE_ARGS=--api --port 7860"
+set "STABLE_DIFFUSION_REPO=https://github.com/w-e-w/stablediffusion.git"
+set "PIP_RETRIES=10"
+set "PIP_TIMEOUT=120"
+set "PIP_RESUME_RETRIES=10"
+if not exist build-constraints.txt echo setuptools^<82>build-constraints.txt
+set "PIP_BUILD_CONSTRAINT=%DEST%\build-constraints.txt"
 call webui.bat
 popd
 pause

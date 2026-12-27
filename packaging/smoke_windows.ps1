@@ -4,7 +4,7 @@ $exe = (Resolve-Path $Executable).Path
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("dungeon-launcher-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $work | Out-Null
 $infoPath = Join-Path $work 'launcher.json'
-$arguments = @('--no-browser', '--no-ollama', '--port', '0', '--data-dir', ('"' + $work + '"'))
+$arguments = @('--no-browser', '--no-ollama', '--no-image', '--port', '0', '--data-dir', ('"' + $work + '"'))
  $ollama = Start-Process -FilePath python -ArgumentList @("tests/mock_ollama.py") -PassThru
 $proc = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru
 try {
@@ -24,7 +24,7 @@ try {
     if ($status.app -ne 'llm-dungeon-council' -or $status.token -ne $info.token) { throw 'Wrong local service.' }
     $html = Invoke-WebRequest "$origin/" -UseBasicParsing -TimeoutSec 5
     if ($html.Content -notmatch 'Dungeon Council') { throw 'Missing packaged HTML.' }
-    foreach ($asset in @('app.js','style.css','Image-Setup.cmd')) {
+    foreach ($asset in @('app.js','style.css','Image-Setup.cmd','Intel-Image-Setup.cmd')) {
         $assetResponse = Invoke-WebRequest "$origin/$asset" -UseBasicParsing -TimeoutSec 5
         if ($assetResponse.StatusCode -ne 200 -or $assetResponse.Content.Length -lt 100) { throw "Missing $asset" }
     }

@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const el=(tag,content='',cls='')=>{const n=document.createElement(tag);if(cls)n.className=cls;n.textContent=String(content);return n;};
+let imageSettingsKey=null;
 let benchmarkCatalog=null,benchmarkActive=null,benchmarkData=null,benchmarkPoll=null,benchmarkToken=0,imageReady=false,equipment={},branchFocus="",catalog={},archetypes={},defaultScenario="",defaultCharacter={},ollama=null,chosen=new Set(),activeId=null,current=null,isLoading=false,isSending=false,isArtSending=false,poll=null,historyOpen=false,selectionToken=0;
 function message(id,text,error=false){const n=$(id);n.textContent=text;n.classList.toggle('error',error);}
 async function api(path,method='GET',body){
@@ -44,13 +45,22 @@ $('refresh-status').onclick=()=>{refreshStatus(false);refreshImageStatus();};
 async function refreshImageStatus(){
  $('check-image').disabled=true;$('image-connection').textContent='Checking…';
  try{
-  const x=await api('/api/art/status');imageReady=x.ready;
-  $('image-connection').textContent=x.ready?'Connected':x.available?'No checkpoint':'Offline';
+  const x=await api('/api/art/status?backend='+$('art-backend').value);imageReady=x.ready;
+  $('image-connection').textContent=x.ready?'Connected'+(x.device?' · '+x.device:''):x.available?'No checkpoint':'Offline';
   $('image-connection').classList.toggle('connected',x.ready);
   message('image-setup-status',x.message,!x.ready);
  }catch(e){imageReady=false;$('image-connection').textContent='Offline';message('image-setup-status',e.message,true);}
  finally{$('check-image').disabled=false;}
 }
+function qualityOptions(select,backend,selected){
+ const profiles=backend==='intel'?[['ultra','Ultra Fast · 384² / 2 steps'],['turbo','Turbo · 512² / 4 steps'],['cinematic','Cinematic · 640² / 8 steps']]:[['fast','Fast · 14 steps'],['balanced','Balanced · 20 steps']];
+ select.replaceChildren();for(const [id,title] of profiles){const o=el('option',title);o.value=id;select.append(o);}
+ select.value=profiles.some(p=>p[0]===selected)?selected:backend==='intel'?'turbo':'fast';
+}
+$('art-backend').onchange=()=>{
+ const engine=$('art-backend').value;qualityOptions($('art-quality'),engine);
+ $('intel-setup-guide').hidden=engine!=='intel';$('webui-setup-guide').hidden=engine!=='webui';refreshImageStatus();
+};
 $('check-image').onclick=refreshImageStatus;
 async function listCampaigns(){
  try{
@@ -68,7 +78,7 @@ $('create-form').onsubmit=async ev=>{
  ev.preventDefault();if(isLoading||!chosen.size){message('create-status','Select at least one available model.',true);return;}
  isLoading=true;$('create').disabled=true;message('create-status','Creating campaign…');
  try{
-  const x=await api('/api/campaigns','POST',{title:$('title').value,scenario:$('scenario').value,location:$('location').value,mode:$('mode').value,seed:Number($('seed').value),concurrency:Number($('concurrency').value),models:[...chosen],character_name:$('character-name').value,archetype:$('archetype').value,appearance:$('appearance').value,quest_title:$('quest-title').value,quest_objective:$('quest-objective').value,npc_name:$('npc-name').value,npc_description:$('npc-description').value,difficulty:$('difficulty').value,illustrations:{mode:$('art-mode').value,refine:$('refine-art').checked,quality:$('art-quality').value}});
+  const x=await api('/api/campaigns','POST',{title:$('title').value,scenario:$('scenario').value,location:$('location').value,mode:$('mode').value,seed:Number($('seed').value),concurrency:Number($('concurrency').value),models:[...chosen],character_name:$('character-name').value,archetype:$('archetype').value,appearance:$('appearance').value,quest_title:$('quest-title').value,quest_objective:$('quest-objective').value,npc_name:$('npc-name').value,npc_description:$('npc-description').value,difficulty:$('difficulty').value,illustrations:{mode:$('art-mode').value,refine:$('refine-art').checked,quality:$('art-quality').value,backend:$('art-backend').value,scope:$('art-scope').value,background:$('background-art').checked,reuse:$('reuse-art').checked}});
   message('create-status','Campaign saved. Illustration status is shown in the adventure.');await openCampaign(x.campaign.id);
  }catch(e){message('create-status',e.message,true);}
  finally{isLoading=false;$('create').disabled=false;}
@@ -180,14 +190,20 @@ function renderHero(c,art,pending){
  const combatRules=['lantern-rules-v3','lantern-rules-v4'].includes(c.rules),advanced=c.rules==='lantern-rules-v4';
  for(const option of $('action-kind').options){if(['fight','guard','flee','heal'].includes(option.value))option.hidden=option.disabled=!combatRules;else if(['buy','sell','equip'].includes(option.value))option.hidden=option.disabled=!advanced;}
  if($('action-kind').selectedOptions[0]?.disabled)$('action-kind').value='investigate';
- const mode=c.illustrations?.mode||(c.illustrations?.auto_events?'balanced':'performance');
+ const cfg=c.illustrations||{};const mode=cfg.mode||(cfg.auto_events?'balanced':'performance');
  $('active-art-mode').value=mode;$('active-art-mode').disabled=!!pending||!!art?.busy||c.mode!=='live';
+ const settingsKey=c.id+JSON.stringify(cfg);
+ if(imageSettingsKey!==settingsKey){
+  imageSettingsKey=settingsKey;$('active-art-backend').value=cfg.backend||'webui';qualityOptions($('active-art-quality'),cfg.backend||'webui',cfg.quality);
+  $('active-art-scope').value=cfg.scope||'all';$('active-art-background').checked=!!cfg.background;$('active-art-reuse').checked=!!cfg.reuse;
+ }
+ $('save-art-settings').disabled=!!art?.busy||c.mode!=='live';
  updateTrade();
  const local=art?.source==='local-generated'&&art.manifest;
  const base='/api/campaigns/'+c.id+'/art/';
  artwork('scene-art',local?base+'world?generation='+art.manifest.generation:null);
  artwork('portrait-art',local?base+'portrait?generation='+art.manifest.generation:null);
- $('art-caption').textContent=local?'Scenario-specific artwork · generated locally':art?.pending?'Creating your campaign artwork…':mode==='performance'?'Automatic visuals disabled':'No artwork generated yet';
+ $('art-caption').textContent=local?'Scenario-specific artwork · generated locally · '+(art.manifest.provider==='local-openvino'?'OpenVINO':'WebUI')+(art.manifest.generation_seconds?' · '+(art.manifest.generation_seconds.world+art.manifest.generation_seconds.portrait).toFixed(1)+' s for opening pair':''):art?.pending?'Creating your campaign artwork…':mode==='performance'?'Automatic visuals disabled':'No artwork generated yet';
  $('generate-art').disabled=!!pending||!!art?.busy||isArtSending||isSending||c.mode!=='live';
  $('stop-art').hidden=!art?.pending;$('stop-art').disabled=!!art?.pending?.stop;
  $('art-job-progress').hidden=!art?.pending;
@@ -245,7 +261,13 @@ $('trade-item').onchange=()=>{updateTrade();if(['buy','sell','equip'].includes($
 $('branch-focus').onchange=()=>{branchFocus=$('branch-focus').value;if(current)render(current);};
 $('active-art-mode').onchange=async()=>{
  if(!current)return;const id=activeId;
- try{await api('/api/campaigns/'+id+'/art/settings','POST',{mode:$('active-art-mode').value,quality:current.campaign.illustrations?.quality||'balanced',refine:!!current.campaign.illustrations?.refine});await loadSnapshot();}
+ try{await api('/api/campaigns/'+id+'/art/settings','POST',{...current.campaign.illustrations,mode:$('active-art-mode').value});await loadSnapshot();}
+ catch(e){message('art-status',e.message,true);}
+};
+$('active-art-backend').onchange=()=>qualityOptions($('active-art-quality'),$('active-art-backend').value);
+$('save-art-settings').onclick=async()=>{
+ if(!current)return;
+ try{await api('/api/campaigns/'+activeId+'/art/settings','POST',{...current.campaign.illustrations,mode:$('active-art-mode').value,backend:$('active-art-backend').value,quality:$('active-art-quality').value,scope:$('active-art-scope').value,background:$('active-art-background').checked,reuse:$('active-art-reuse').checked});imageSettingsKey=null;await loadSnapshot();}
  catch(e){message('art-status',e.message,true);}
 };
 function advancedPanel(s){
@@ -274,7 +296,7 @@ function renderMemory(snapshot){
 $('memory-check').onclick=async()=>{if(!current)return;try{$('memory-check').disabled=true;await api('/api/campaigns/'+activeId+'/memory','POST',{});await loadSnapshot();}catch(e){message('memory-status',e.message,true);$('memory-check').disabled=false;}};
 
 function render(snapshot){
- const {campaign:c,pending,metrics}=snapshot;const artBusy=!!snapshot.art?.busy||isArtSending;const memoryBusy=!!snapshot.memory?.pending;
+ const {campaign:c,pending,metrics}=snapshot;const artBusy=!!snapshot.art?.busy||isArtSending;const artBlocking=!!(snapshot.art?.blocking??snapshot.art?.busy)||isArtSending;const memoryBusy=!!snapshot.memory?.pending;
  $('empty').hidden=true;$('active').hidden=false;
  $('campaign-title').textContent=c.title;$('campaign-scenario').textContent=c.scenario;
  $('campaign-mode').textContent=(c.mode==='demo'?'Scripted demo · not model output':'Live Ollama')+' · '+(c.concurrency===1?'Sequential':c.concurrency+' concurrent');
@@ -283,9 +305,9 @@ function render(snapshot){
  const oldReview=$('review-turn').value;if($('review-turn').options.length!==c.turn){$('review-turn').replaceChildren();for(let t=c.turn;t>=1;t--){const o=el('option','Turn '+t);o.value=String(t);$('review-turn').append(o);}if(oldReview&&Number(oldReview)<=c.turn)$('review-turn').value=oldReview;}
  $('turn-count').textContent=c.turn;$('model-count').textContent=c.models.length;$('campaign-seed').textContent=c.seed;
  const finished=c.mode!=='live'||Object.values(c.branches).every(b=>b.state.status==='ended')||c.turn>=100;
- $('send').disabled=!!pending||artBusy||memoryBusy||isSending||finished;$('action-kind').disabled=!!pending||artBusy||memoryBusy||finished;$('action-text').disabled=!!pending||artBusy||memoryBusy||finished;
+ $('send').disabled=!!pending||artBlocking||memoryBusy||isSending||finished;$('action-kind').disabled=!!pending||artBlocking||memoryBusy||finished;$('action-text').disabled=!!pending||artBlocking||memoryBusy||finished;
  if(pending)message('turn-status','Turn '+pending.turn+' · '+pending.completed.length+'/'+pending.total+' branches completed…');
- else if(artBusy)message('turn-status',snapshot.art?.pending?'Illustration job running; turns resume when it finishes.':'Another campaign is processing.');
+ else if(artBusy)message('turn-status',snapshot.art?.pending?(artBlocking?'Illustration job running; turns resume when it finishes.':'Illustrating in background · you can keep playing.'):'Another campaign is processing.');
  else if(memoryBusy)message('turn-status','Memory checks running.');
  else if(snapshot.last_error)message('turn-status',snapshot.last_error,true);
  else if(finished)message('turn-status',c.mode!=='live'?'Archived simulation · read-only.':'Campaign ended. Export results or create another.');
@@ -304,7 +326,7 @@ function render(snapshot){
   const picture=recentArt?'/api/campaigns/'+c.id+'/art/event/'+recentArt.index+'/'+recentArt.turn:(snapshot.art?.manifest?'/api/campaigns/'+c.id+'/art/world?generation='+snapshot.art.manifest.generation:null);
   if(picture){
    const artFrame=el('figure','','branch-scene'),image=el('img');image.loading='lazy';image.src=picture;image.alt=recentArt?'Illustrated scene, turn '+recentArt.turn:'Opening scene';
-   const link=el('a');link.href=picture;link.target='_blank';link.rel='noopener noreferrer';link.append(image);artFrame.append(link,el('figcaption',recentArt?'Turn '+recentArt.turn+' · '+recentArt.location:'Opening world illustration'));card.append(artFrame);
+   const link=el('a');link.href=picture;link.target='_blank';link.rel='noopener noreferrer';link.append(image);artFrame.append(link,el('figcaption',recentArt?'Turn '+recentArt.turn+' · '+recentArt.location+(recentArt.turn<c.turn?' · previous illustration':'')+(typeof recentArt.generation_seconds==='number'?' · '+recentArt.generation_seconds.toFixed(1)+' s':''):'Opening world illustration'));card.append(artFrame);
   }
   const state=el('div','','branch-state'),nums=el('div','','state-grid');
   for(const [label,value] of [['HP',s.hp+' / '+s.max_hp],['Supplies',s.supplies]]){
@@ -349,11 +371,11 @@ function render(snapshot){
  }
 }
 $('action-form').onsubmit=async ev=>{
- ev.preventDefault();if(!current||current.pending||current.art?.busy||isArtSending||isSending)return;
+ ev.preventDefault();if(!current||current.pending||(current.art?.blocking??current.art?.busy)||isArtSending||isSending)return;
  const id=activeId,token=selectionToken;
  isSending=true;$('send').disabled=true;message('turn-status','Submitting shared action…');
  try{
-  await api('/api/campaigns/'+id+'/turn','POST',{kind:$('action-kind').value,text:$('action-text').value,expected_turn:current.campaign.turn,...(['buy','sell','equip'].includes($('action-kind').value)?{item_id:$('trade-item').value}:{})});
+  await api('/api/campaigns/'+id+'/turn','POST',{kind:$('action-kind').value,text:$('action-text').value,expected_turn:current.campaign.turn,art_model:branchFocus||current.campaign.models[0],...(['buy','sell','equip'].includes($('action-kind').value)?{item_id:$('trade-item').value}:{})});
   if(token===selectionToken){$('action-text').value='';}
  }catch(e){if(token===selectionToken){message('turn-status',e.message,true);isSending=false;$('send').disabled=false;return;}}
  finally{isSending=false;}
