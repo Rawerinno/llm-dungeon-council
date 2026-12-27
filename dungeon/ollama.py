@@ -3,7 +3,7 @@ import json
 import urllib.error
 import urllib.request
 from .engine import MODELS, SCHEMA, strict_loads
-from . import world, combat
+from . import world, combat, advanced
 
 BASE = "http://127.0.0.1:11434"
 
@@ -38,7 +38,7 @@ def generate(model, system, prompt, seed):
     if model not in MODELS:
         raise ValueError("Unsupported model.")
     try:
-        schema = {world.RULES_VERSION: world.SCHEMA, combat.RULES_VERSION: combat.SCHEMA}.get(json.loads(prompt).get("rules"), SCHEMA)
+        schema = {world.RULES_VERSION: world.SCHEMA, combat.RULES_VERSION: combat.SCHEMA, advanced.RULES_VERSION: advanced.SCHEMA}.get(json.loads(prompt).get("rules"), SCHEMA)
     except (ValueError, TypeError, AttributeError):
         schema = SCHEMA
     payload = {"model": model, "messages": [{"role": "system", "content": system},

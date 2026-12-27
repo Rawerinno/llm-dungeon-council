@@ -6,13 +6,13 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
-from . import __version__, engine, ollama, world, combat
+from . import __version__, engine, ollama, world, combat, advanced
 from .art import settings as illustration_settings
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-def create(payload, environment=None):
+def create(payload, environment=None, rules_version=None):
     if not isinstance(payload, dict):
         raise ValueError("Expected campaign object.")
     models = engine.select_models(payload.get("models"))
@@ -31,25 +31,27 @@ def create(payload, environment=None):
     env = environment if mode == "live" else None
     if mode == "live":
         if not env or not env["available"]:
-            raise ValueError("Ollama is unavailable. Launch Ollama or choose Demo mode.")
+            raise ValueError("Ollama is unavailable. Start Ollama and refresh the installed models.")
         missing = [m for m in models if not env["models"][m]["installed"]]
         if missing:
             raise ValueError("Install selected models first: " + ", ".join(missing))
     hero = world.character(payload)
     blueprint = world.blueprint(payload, scenario, location)
-    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": combat.RULES_VERSION, "character": hero, "starting_world": blueprint, "illustrations": illustration_settings(payload),
+    rules = combat if rules_version == combat.RULES_VERSION else advanced
+    level = advanced.difficulty(payload.get("difficulty","adaptive"))
+    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": rules.RULES_VERSION, "difficulty":level, "character": hero, "starting_world": blueprint, "illustrations": illustration_settings(payload),
             "id": uuid.uuid4().hex, "title": title, "scenario": scenario, "mode": mode,
             "seed": seed, "concurrency": concurrency, "models": models, "environment": env,
             "inference_settings": {"temperature": 0.5, "context_tokens": 8192, "output_tokens": 640,
-                                   "keep_alive_seconds": 0, "recent_history_turns": 6, "seed_policy": "campaign seed + turn"},
+                                   "keep_alive_seconds": 0, "recent_history_turns": 4 if rules is advanced else 6, "retrieved_memory_records": 12 if rules is advanced else 0, "seed_policy": "campaign seed + turn"},
             "created": now(), "updated": now(), "turn": 0, "actions": [], "branches": {
-                m: {"state": combat.initial_state(location, hero, blueprint), "history": []} for m in models}}
+                m: {"state": rules.initial_state(location, hero, blueprint, level) if rules is advanced else rules.initial_state(location,hero,blueprint), "history": []} for m in models}}
 
 def run_branch(campaign, model, action, generate=ollama.generate):
     branch = campaign["branches"][model]
     turn = campaign["turn"] + 1
-    rules = {combat.RULES_VERSION: combat, world.RULES_VERSION: world}.get(campaign.get("rules"), engine)
-    state, mechanics = rules.resolve(branch["state"], campaign["seed"], turn, action["kind"])
+    rules = {advanced.RULES_VERSION:advanced, combat.RULES_VERSION: combat, world.RULES_VERSION: world}.get(campaign.get("rules"), engine)
+    state, mechanics = rules.resolve(branch["state"], campaign["seed"], turn, action["kind"], **({"item_id":action.get("item_id")} if rules is advanced else {}))
     started = time.perf_counter()
     status, error, tokens = "ok", None, {}
     narrative, choices, proposal, accepted = "", [], None, None
@@ -83,9 +85,14 @@ def run_branch(campaign, model, action, generate=ollama.generate):
             "tokens": tokens, "simulated": campaign["mode"] == "demo"}
 
 def validate_action(payload):
-    if not isinstance(payload, dict) or payload.get("kind") not in combat.ACTIONS:
+    if not isinstance(payload, dict) or payload.get("kind") not in advanced.ACTIONS:
         raise ValueError("Choose a supported action type.")
-    return {"kind": payload["kind"], "text": engine.text(payload.get("text"), "Player action", 1, 600)}
+    a={"kind": payload["kind"], "text": engine.text(payload.get("text"), "Player action", 1, 600)}
+    if a["kind"] in advanced.TRADE:
+        item=payload.get("item_id")
+        if not isinstance(item,str) or item not in advanced.EQUIPMENT:raise ValueError("Choose an item.")
+        a["item_id"]=item
+    return a
 
 def metrics(campaign):
     rows = []
@@ -110,11 +117,12 @@ class Manager:
         self.pending = None
         self.art_pending = None
         self.batch_owner = None
+        self.memory_pending = None
         self.last_errors = {}
         self.on_turn_saved = None
-    def create(self, payload, benchmark_ref=None):
+    def create(self, payload, benchmark_ref=None, rules_version=None):
         env = self.status() if isinstance(payload, dict) and payload.get("mode") == "live" else None
-        c = create(payload, env)
+        c = create(payload, env, rules_version=rules_version)
         if benchmark_ref is not None:
             c["id"] = benchmark_ref["campaign_id"]
             c["benchmark"] = {k:v for k,v in benchmark_ref.items() if k != "campaign_id"}
@@ -133,12 +141,13 @@ class Manager:
         with self.lock:
             if self.batch_owner and self.batch_owner != batch_id:
                 raise ValueError("A benchmark is running. Pause it before taking a manual turn.")
-            if self.pending or self.art_pending:
+            if self.pending or self.art_pending or self.memory_pending:
                 raise ValueError("A shared turn or image job is already running. Wait for it to finish.")
             campaign = self.store.get(ident)
             if campaign is None:
                 raise LookupError("Campaign not found.")
-            if campaign.get("rules") != combat.RULES_VERSION and action["kind"] not in engine.ACTIONS:
+            allowed={advanced.RULES_VERSION:advanced.ACTIONS,combat.RULES_VERSION:combat.ACTIONS}.get(campaign.get("rules"),engine.ACTIONS)
+            if action["kind"] not in allowed:
                 raise ValueError("This archived campaign uses an older ruleset.")
             if payload.get("expected_turn") != campaign["turn"] or type(payload.get("expected_turn")) is not int:
                 raise ValueError("Campaign changed. Refresh before sending another action.")

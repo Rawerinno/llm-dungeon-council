@@ -59,7 +59,7 @@ class ArtTests(unittest.TestCase):
                 entered.set();release.wait(2);return PNG
             art=ArtManager(mgr,generator)
             art.start(ident);self.assertTrue(entered.wait(1))
-            self.assertEqual(art.snapshot(ident)["source"],"preset")
+            self.assertEqual(art.snapshot(ident)["source"],"none")
             with self.assertRaises(ValueError):mgr.start(ident,{"kind":"rest","text":"Rest","expected_turn":0})
             release.set()
             def wait():
@@ -103,7 +103,7 @@ class AutomaticIllustrationTests(unittest.TestCase):
         def generator(c,kind):
             calls.append((kind,parameters(c,kind)["prompt"]))
             return PNG
-        server=ThreadingHTTPServer(("127.0.0.1",0),handler_for(self.manager,status=fake_env,art_generator=generator))
+        server=ThreadingHTTPServer(("127.0.0.1",0),handler_for(self.manager,status=fake_env,art_generator=generator,allow_fixtures=True))
         threading.Thread(target=server.serve_forever,daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -156,5 +156,6 @@ class AutomaticIllustrationTests(unittest.TestCase):
             seen.append(parameters(c,k)["prompt"]);return PNG
         art=ArtManager(self.manager,generator,refiner=lambda c:{"world":"Refined world","portrait":"Refined character"})
         art.start(c["id"]);self.wait(c["id"])
-        self.assertEqual(seen,["Refined world","Refined character"])
+        self.assertIn("Refined world",seen[0]);self.assertIn("Refined character",seen[1])
+        self.assertIn(c["scenario"],seen[0]);self.assertIn(c["character"]["appearance"],seen[1])
         self.assertEqual(art.manifest(c["id"])["prompt_source"],"ollama:"+c["models"][0])

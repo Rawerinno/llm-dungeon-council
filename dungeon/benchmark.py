@@ -7,7 +7,7 @@ import io
 import threading
 import time
 import uuid
-from . import __version__, engine, combat, research
+from . import __version__, engine, combat, advanced, research
 
 SUITE_VERSION = "dungeon-scenarios-v1"
 SEEDS = (11, 23, 42)
@@ -57,7 +57,7 @@ def build(payload):
         raise ValueError("Choose Quick or Full suite.")
     mode=payload.get("mode","demo")
     if mode not in ("demo","live"):
-        raise ValueError("Choose Demo or Live.")
+        raise ValueError("Unsupported inference mode.")
     models=engine.select_models(payload.get("models"))
     n=payload.get("seed_count",1);concurrency=payload.get("concurrency",1)
     if type(n) is not int or not 1<=n<=3 or type(concurrency) is not int or not 1<=concurrency<=3:
@@ -68,7 +68,7 @@ def build(payload):
             index=len(cases)
             cid=hashlib.sha256(f"{ident}:{index}".encode()).hexdigest()[:32]
             cases.append({"index":index,"scenario":copy.deepcopy(spec),"seed":seed,"campaign_id":cid,"status":"queued","completed_turns":0})
-    return {"id":ident,"version":__version__,"suite_version":SUITE_VERSION,"rules":combat.RULES_VERSION,
+    return {"id":ident,"version":__version__,"suite_version":SUITE_VERSION,"rules":advanced.RULES_VERSION,
             "suite":suite,"seed_count":n,"mode":mode,"models":models,"concurrency":concurrency,"cases":cases,
             "status":"queued","stop_requested":False,"error":None,
             "max_turns":sum(len(c["scenario"]["actions"]) for c in cases),
@@ -90,7 +90,7 @@ class BenchmarkManager:
             self._start_locked(b)
         return b["id"]
     def _ensure_idle(self):
-        if self.manager.pending or self.manager.art_pending or self.manager.batch_owner:
+        if self.manager.pending or self.manager.art_pending or self.manager.batch_owner or self.manager.memory_pending:
             raise ValueError("Wait for the current model, illustration or benchmark job.")
     def _start_locked(self,b):
         self.manager.batch_owner=b["id"];b["status"]="running";b["stop_requested"]=False;b["error"]=None
@@ -104,7 +104,7 @@ class BenchmarkManager:
                 raise LookupError("Benchmark not found.")
             if b["status"]=="completed":
                 raise ValueError("Benchmark already completed.")
-            if b.get("rules")!=combat.RULES_VERSION:
+            if b.get("rules") not in (combat.RULES_VERSION,advanced.RULES_VERSION):
                 raise ValueError("This benchmark requires its original rules version.")
             self._start_locked(b)
     def stop(self,ident):
@@ -117,7 +117,7 @@ class BenchmarkManager:
         with self.manager.lock:
             b=self.store.get_benchmark(ident)
             active=self.manager.batch_owner==ident
-            any_busy=bool(self.manager.batch_owner or self.manager.pending or self.manager.art_pending)
+            any_busy=bool(self.manager.batch_owner or self.manager.pending or self.manager.art_pending or self.manager.memory_pending)
         if b is None:return None
         if b["status"] in ("running","pausing") and not active:
             b["status"]="interrupted"
@@ -150,8 +150,8 @@ class BenchmarkManager:
                 if c is None:
                     payload={k:spec[k] for k in ("title","scenario","location","quest_title","quest_objective","npc_name","npc_description")}
                     payload.update(title=f"{spec['title']} · seed {case['seed']}",mode=b["mode"],models=b["models"],seed=case["seed"],concurrency=b["concurrency"],
-                                   illustrations={"auto_start":False,"auto_events":False,"refine":False})
-                    c=self.manager.create(payload,benchmark_ref={"id":ident,"case":idx,"scenario_id":spec["id"],"campaign_id":cid})
+                                   difficulty="fixed",illustrations={"auto_start":False,"auto_events":False,"refine":False,"mode":"performance"})
+                    c=self.manager.create(payload,benchmark_ref={"id":ident,"case":idx,"scenario_id":spec["id"],"campaign_id":cid},rules_version=b["rules"])
                 self._case_status(ident,idx,"running",c["turn"])
                 while c["turn"]<len(spec["actions"]):
                     if self._stop_requested(ident):break
@@ -197,7 +197,7 @@ class BenchmarkManager:
                          "inference_errors":sum(r["status"]=="inference_error" for r in attempted),
                          "mean_latency_seconds":research.mean(lat),"total_latency_seconds":round(sum(lat),3) if lat else None,
                          "rated_turns":len(human[m]),"mean_human_rating":research.mean(scores)})
-        return {"rows":rows,"cases":cases,"notice":"Scripted shared actions may have unequal relevance in divergent worlds. Demo is not a model benchmark. Human ratings are separate and optional."}
+        return {"rows":rows,"cases":cases,"notice":"Scripted shared actions may have unequal relevance in divergent worlds. Historical scripted archives are not model benchmarks. Human ratings are separate and optional."}
     def csv(self,b):
         stream=io.StringIO(newline="")
         rows=b["report"]["rows"]

@@ -12,6 +12,7 @@ class Store:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("CREATE TABLE IF NOT EXISTS campaigns (id TEXT PRIMARY KEY, title TEXT NOT NULL, updated TEXT NOT NULL, body TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS benchmarks (id TEXT PRIMARY KEY, updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, body TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS memory_checks (campaign_id TEXT NOT NULL, model TEXT NOT NULL, turn INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(campaign_id,model,turn))")
             db.execute("CREATE TABLE IF NOT EXISTS ratings (campaign_id TEXT NOT NULL, model TEXT NOT NULL, turn INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(campaign_id, model, turn))")
     @contextmanager
     def connect(self):
@@ -63,3 +64,11 @@ class Store:
         with self.connect() as db:
             rows=db.execute("SELECT body FROM benchmarks ORDER BY updated DESC").fetchall()
         return [{k:b[k] for k in ("id","suite","mode","status","seed_count","models","max_requests")} for b in (json.loads(row[0]) for row in rows)]
+
+    def memory_results(self, ident):
+        with self.connect() as db:
+            rows=db.execute("SELECT body FROM memory_checks WHERE campaign_id=? ORDER BY turn,model",(ident,)).fetchall()
+            return [json.loads(row[0]) for row in rows]
+    def save_memory_result(self,ident,row):
+        with self.connect() as db:
+            db.execute("INSERT INTO memory_checks(campaign_id,model,turn,body) VALUES(?,?,?,?) ON CONFLICT(campaign_id,model,turn) DO UPDATE SET body=excluded.body",(ident,row["model"],row["turn"],json.dumps(row,ensure_ascii=False)))

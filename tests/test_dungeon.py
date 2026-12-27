@@ -151,7 +151,7 @@ class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.manager=Manager(Store(Path(self.temp.name)/"test.sqlite3"),status=fake_env)
-        self.server=ThreadingHTTPServer(("127.0.0.1",0),handler_for(self.manager,status=fake_env))
+        self.server=ThreadingHTTPServer(("127.0.0.1",0),handler_for(self.manager,status=fake_env,allow_fixtures=True))
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
         self.addCleanup(self.server.server_close);self.addCleanup(self.server.shutdown)
     def req(self,path,method="GET",body=None,headers=None):

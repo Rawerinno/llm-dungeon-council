@@ -14,17 +14,21 @@ from . import engine, ollama, world
 BASE = "http://127.0.0.1:7860"
 MAX_IMAGE = 8 * 1024 * 1024
 MAX_REPLY = 12 * 1024 * 1024
-MAX_EVENT_IMAGES = 24
-EVENT_KINDS = ("location", "npc", "world_fact")
+MAX_EVENT_IMAGES = 600
+EVENT_KINDS = ("location", "npc", "world_fact", "encounter", "quest", "quest_progress", "merchant", "npc_move", "npc_goal")
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), ollama.NoRedirect())
 COMMON = "Original realistic cinematic roleplaying game artwork, grounded believable lighting, no text, no logo, non-graphic imagery. "
 READY = {"available": True, "ready": True, "models": 1, "message": "Local image API ready."}
 
 def settings(payload):
     value = payload.get("illustrations", {})
-    if not isinstance(value, dict) or set(value) - {"auto_start", "auto_events", "refine", "quality"}:
+    if not isinstance(value, dict) or set(value) - {"auto_start", "auto_events", "refine", "quality", "mode"}:
         raise ValueError("Invalid illustration settings.")
     result = {"auto_start": False, "auto_events": False, "refine": False, "quality": "balanced", **value}
+    mode=value.get("mode")
+    if mode is not None:
+        if mode not in ("cinematic","balanced","performance"):raise ValueError("Invalid illustration mode.")
+        result.update(auto_start=mode!="performance",auto_events=mode!="performance")
     if any(type(result[key]) is not bool for key in ("auto_start", "auto_events", "refine")) or result["quality"] not in ("fast", "balanced"):
         raise ValueError("Invalid illustration settings.")
     return result
@@ -52,6 +56,8 @@ def image_prompt(campaign, kind):
     location = campaign.get("starting_world", {}).get("places", [""])[0]
     event = campaign.get("_illustrated_event")
     if event:
+        if event.get("cinematic"):
+            return COMMON + f"Immersive wide cinematic frame, consistent player character: {hero['appearance']}. Current location: {event['location']}. Player action: {event['action']}. Narrated scene: {event['narrative']}. Established setting: {campaign['scenario']}"
         if event["kind"] == "npc":
             return COMMON + f"Portrait of a fictional adult NPC named {event['target']}. Description: {event['detail']}. Location: {event['location']}. Setting: {campaign['scenario']}"
         return COMMON + f"Show the newly discovered scene: {event['detail']}. Location: {event['location']}. Setting: {campaign['scenario']}"
@@ -99,7 +105,10 @@ def parameters(campaign, kind):
     if event:
         data = f"{campaign['seed']}:{event['model']}:{event['turn']}".encode()
         seed = int.from_bytes(hashlib.sha256(data).digest()[:4], "big") % (2**31 - 1)
-    return {"prompt": campaign.get("_visual_prompts", {}).get(kind) or image_prompt(campaign, kind),
+    prompt=image_prompt(campaign,kind)
+    refinement=campaign.get("_visual_prompts", {}).get(kind)
+    if refinement and not event:prompt+=" Supplemental visual direction: "+refinement
+    return {"prompt": prompt,
             "negative_prompt": "text, watermark, logo, graphic gore, explicit content",
             "width": width, "height": height, "steps": 14 if fast else 20, "cfg_scale": 7,
             "seed": seed, "batch_size": 1, "n_iter": 1, "send_images": True, "save_images": False}
@@ -169,9 +178,9 @@ class ArtManager:
             pending = self.manager.art_pending
             own = dict(pending) if pending and pending["campaign"] == ident else None
             error = self.errors.get(ident)
-            busy = bool(self.manager.pending or pending or self.manager.batch_owner)
+            busy = bool(self.manager.pending or pending or self.manager.batch_owner or self.manager.memory_pending)
         manifest = self.manifest(ident)
-        return {"source": "local-generated" if manifest else "preset", "manifest": manifest,
+        return {"source": "local-generated" if manifest else "none", "manifest": manifest,
                 "pending": own, "busy": busy, "error": error, "events": self.events(ident), "event_limit": MAX_EVENT_IMAGES}
 
     def image(self, ident, kind):
@@ -198,7 +207,7 @@ class ArtManager:
 
     def start(self, ident, automatic=False):
         with self.manager.lock:
-            if self.manager.pending or self.manager.art_pending or self.manager.batch_owner:
+            if self.manager.pending or self.manager.art_pending or self.manager.batch_owner or self.manager.memory_pending:
                 if automatic:
                     self.errors[ident] = "Automatic illustration skipped: another job is running. You can generate the images later."
                     return False
@@ -231,15 +240,20 @@ class ArtManager:
         with self.manager.lock:
             self.manager.art_pending.update(phase=phase, completed=completed)
 
-    def _task(self, campaign, model, turn):
+    def _task(self, campaign, model, turn, all_turns=False):
         if model not in campaign["models"] or type(turn) is not int or not 1 <= turn <= campaign["turn"]:
             raise ValueError("Unknown branch or turn.")
         row = campaign["branches"][model]["history"][turn - 1]
         event = row.get("accepted_event")
-        if not event or event["kind"] not in EVENT_KINDS:
-            raise ValueError("Only accepted location, NPC and world-fact events can be illustrated.")
+        cinematic = all_turns or campaign.get("illustrations", {}).get("mode") == "cinematic"
+        if row["status"] not in ("ok","rule_violation"):
+            raise ValueError("This turn has no valid narrative to illustrate.")
+        if not cinematic and (not event or event["kind"] not in EVENT_KINDS):
+            raise ValueError("Only significant accepted events are automatically illustrated in Balanced mode.")
+        event = event or {"kind":"scene","target":"","detail":row["action"]["text"][:160]}
         return {**event, "model": model, "index": campaign["models"].index(model), "turn": turn,
-                "location": row["state"]["location"]}
+                "location": row["state"]["location"],"cinematic":cinematic,
+                "action":row["action"]["text"][:350],"narrative":row["narrative"][:900]}
 
     def _available_tasks(self, campaign, tasks):
         seen = {(r["index"], r["turn"]) for r in self.events(campaign["id"])}
@@ -247,12 +261,12 @@ class ArtManager:
 
     def start_event(self, ident, model, turn):
         with self.manager.lock:
-            if self.manager.pending or self.manager.art_pending or self.manager.batch_owner:
+            if self.manager.pending or self.manager.art_pending or self.manager.batch_owner or self.manager.memory_pending:
                 raise ValueError("Wait for the current model or image job to finish.")
             campaign = self.manager.store.get(ident)
             if campaign is None:
                 raise LookupError("Campaign not found.")
-            tasks = self._available_tasks(campaign, [self._task(campaign, model, turn)])
+            tasks = self._available_tasks(campaign, [self._task(campaign, model, turn, all_turns=True)])
             if not tasks:
                 raise ValueError("Event already illustrated or campaign illustration limit reached.")
             self._schedule_locked(campaign, tasks)
@@ -332,7 +346,7 @@ class ArtManager:
                         break
                     self._phase("event", i)
                     source = {**campaign, "_illustrated_event": task}
-                    kind = "portrait" if task["kind"] == "npc" else "world"
+                    kind = "portrait" if task["kind"] == "npc" and not task.get("cinematic") else "world"
                     data = validate_png(self.generator(source, kind))
                     if not self._stopped():
                         self._save_event(source, task, data, kind)

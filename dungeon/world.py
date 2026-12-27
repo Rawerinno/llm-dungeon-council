@@ -59,11 +59,11 @@ def initial_state(location, hero, starting_world):
     return {**engine.initial_state(location), "character": copy.deepcopy(hero),
             **copy.deepcopy(starting_world)}
 
-def resolve(state, seed, turn, kind):
+def resolve(state, seed, turn, kind, difficulty=11):
     attributes = state["character"]["attributes"]
     modifiers = {"investigate": attributes["wits"], "talk": attributes["presence"],
                  "travel": attributes["agility"], "challenge": attributes["might"]}
-    s, m = engine.resolve(state, seed, turn, kind, modifiers=modifiers)
+    s, m = engine.resolve(state, seed, turn, kind, modifiers=modifiers, difficulty=difficulty)
     m.pop("allowed_event", None)
     m["allowed_events"] = SUCCESS_EVENTS.get(kind, []) if m["success"] and s["status"] == "active" else []
     # 'none' is always allowed; dice mechanics and HP are unchanged from v1.

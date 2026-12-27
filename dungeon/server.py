@@ -6,8 +6,9 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
-from . import __version__, engine, ollama, world, combat, research
-from .art import ArtManager
+from . import __version__, engine, ollama, world, combat, advanced, research
+from .art import ArtManager, settings as illustration_settings
+from .memory import MemoryManager
 from .benchmark import BenchmarkManager, catalog as benchmark_catalog
 from .campaigns import Manager
 from .store import Store
@@ -16,18 +17,26 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"),
           "/Image-Setup.cmd": ("Image-Setup.cmd", "application/octet-stream"),
-          "/style.css": ("style.css", "text/css; charset=utf-8"),
-          "/art/briar-crossing.webp": ("art/briar-crossing.webp", "image/webp"),
-          "/art/rowan.webp": ("art/rowan.webp", "image/webp")}
+          "/style.css": ("style.css", "text/css; charset=utf-8")}
 CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn)?$")
-ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|stop))?$")
+ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|stop|settings))?$")
 BENCHMARK = re.compile(r"^/api/benchmarks/([0-9a-f]{32})(?:/(pause|resume|report.csv))?$")
+MEMORY = re.compile(r"^/api/campaigns/([0-9a-f]{32})/memory$")
 RESEARCH = re.compile(r"^/api/campaigns/([0-9a-f]{32})/(review|research|research.csv)$")
 EVENT_ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art/event/([0-5])/([1-9][0-9]{0,2})$")
 
-def handler_for(manager, status=ollama.status, launch_token=None, art_generator=None, art_probe=None):
+def handler_for(manager, status=ollama.status, launch_token=None, art_generator=None, art_probe=None, allow_fixtures=False, memory_respond=None):
     art = ArtManager(manager, art_generator, probe=art_probe) if art_generator else ArtManager(manager, probe=art_probe)
     bench = BenchmarkManager(manager)
+    mem = MemoryManager(manager,memory_respond) if memory_respond else MemoryManager(manager)
+    def live_payload(payload):
+        if not isinstance(payload,dict):raise ValueError("Expected object.")
+        if not allow_fixtures and payload.get("mode","live")!="live":raise ValueError("Simulated mode was removed. Use local Ollama.")
+        return {"mode":"live",**payload}
+    def require_live_campaign(ident):
+        c=manager.store.get(ident)
+        if c is None:raise LookupError("Campaign not found.")
+        if not allow_fixtures and c["mode"]!="live":raise ValueError("Archived simulated campaigns are read-only.")
     class Handler(BaseHTTPRequestHandler):
         server_version = "DungeonCouncil/" + __version__
         def log_message(self, fmt, *args):
@@ -88,7 +97,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                 return self.respond(200, {"app": "llm-dungeon-council", "token": launch_token})
             if path == "/api/status":
                 return self.respond(200, {"version": __version__, "catalog": engine.MODELS,
-                                          "ollama": status(), "rules": combat.RULES_VERSION, "archetypes": world.ARCHETYPES, "default_character": world.character({}), "default_quest": world.DEFAULT_QUEST,
+                                          "ollama": status(), "rules": advanced.RULES_VERSION,"equipment":advanced.EQUIPMENT, "archetypes": world.ARCHETYPES, "default_character": world.character({}), "default_quest": world.DEFAULT_QUEST,
                                           "default_scenario": engine.DEFAULT_SCENARIO,
                                           "default_title": engine.DEFAULT_TITLE, "default_location": engine.DEFAULT_LOCATION})
             if path == "/api/benchmark-suites":
@@ -116,6 +125,9 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                     if data is not None:
                         return self.respond(200, data, "image/png")
                 return self.error(404, "Artwork not found.")
+            if match := MEMORY.fullmatch(path):
+                if manager.store.get(match.group(1)) is None:return self.error(404,"Campaign not found.")
+                return self.respond(200,mem.snapshot(match.group(1)))
             if match := RESEARCH.fullmatch(path):
                 c = manager.store.get(match.group(1))
                 if c is None:
@@ -135,6 +147,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                     snapshot = manager.snapshot(match.group(1))
                     if snapshot is not None:
                         snapshot["art"] = art.snapshot(match.group(1))
+                        snapshot["memory"] = mem.snapshot(match.group(1))
                         return self.respond(200, snapshot)
             self.error(404, "Not found.")
         def do_POST(self):
@@ -143,22 +156,35 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
             path = urlsplit(self.path).path
             try:
                 if path == "/api/benchmarks":
-                    return self.respond(202,{"id":bench.create(self.read_body())})
+                    return self.respond(202,{"id":bench.create(live_payload(self.read_body()))})
                 if match := BENCHMARK.fullmatch(path):
                     if match.group(2) in ("pause","resume"):
                         self.read_body()
+                        if match.group(2)=="resume" and not allow_fixtures:
+                            previous=manager.store.get_benchmark(match.group(1))
+                            if previous and previous["mode"]!="live":raise ValueError("Archived simulated benchmarks cannot resume.")
                         (bench.stop if match.group(2)=="pause" else bench.resume)(match.group(1))
                         return self.respond(202,{"status":"accepted"})
                 if path == "/api/campaigns":
-                    campaign = manager.create(self.read_body())
+                    payload=live_payload(self.read_body())
+                    if not allow_fixtures and "illustrations" not in payload:payload["illustrations"]={"mode":"cinematic","quality":"balanced","refine":True}
+                    campaign = manager.create(payload)
                     if campaign["illustrations"]["auto_start"]:
                         art.start(campaign["id"], automatic=True)
                     return self.respond(201, {"campaign": campaign})
                 if match := ART.fullmatch(path):
-                    if match.group(2) in (None, "event", "stop"):
+                    if match.group(2) in (None, "event", "stop", "settings"):
+                        require_live_campaign(match.group(1))
                         payload = self.read_body()
                         if not isinstance(payload, dict):
                             raise ValueError("Expected illustration request object.")
+                        if match.group(2) == "settings":
+                            with manager.lock:
+                                if manager.pending or manager.art_pending or manager.batch_owner or manager.memory_pending:raise ValueError("Wait for the current job.")
+                                c=manager.store.get(match.group(1))
+                                c["illustrations"]=illustration_settings({"illustrations":payload})
+                                manager.store.save(c,c["turn"])
+                            return self.respond(200,{"saved":True})
                         if match.group(2) == "event":
                             art.start_event(match.group(1), payload.get("model"), payload.get("turn"))
                         elif match.group(2) == "stop":
@@ -166,6 +192,8 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                         else:
                             art.start(match.group(1))
                         return self.respond(202, {"status": "stopping" if match.group(2) == "stop" else "generating"})
+                if match := MEMORY.fullmatch(path):
+                    self.read_body();mem.start(match.group(1));return self.respond(202,{"status":"running"})
                 if match := RESEARCH.fullmatch(path):
                     if match.group(2) == "review":
                         c = manager.store.get(match.group(1))
@@ -176,6 +204,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                         return self.respond(200,{"saved":True})
                 if match := CAMPAIGN.fullmatch(path):
                     if match.group(2):
+                        require_live_campaign(match.group(1))
                         return self.respond(202, {"pending": manager.start(match.group(1), self.read_body())})
                 self.error(404, "Not found.")
             except (ValueError, RecursionError) as exc:

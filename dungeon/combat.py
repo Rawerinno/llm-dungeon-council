@@ -38,7 +38,7 @@ def damage(s, amount):
     if s["hp"] == 0:
         s["status"] = "ended"
 
-def resolve(state, seed, turn, kind):
+def resolve(state, seed, turn, kind, difficulty=11, attack_bonus=0, armor=0):
     if kind not in ACTIONS or type(seed) is not int or type(turn) is not int or turn != state["turn"] + 1:
         raise ValueError("Invalid action or turn.")
     s = copy.deepcopy(state); s["turn"] = turn
@@ -64,12 +64,12 @@ def resolve(state, seed, turn, kind):
         if kind == "fight" and s["stamina"] == 0:
             return s, outcome(kind, summary="No stamina. Guard or flee; no state change.")
         key = {"fight":"might","guard":"wits","flee":"agility"}[kind]
-        roll = engine.die(seed, turn);modifier = attr[key];success = roll + modifier >= 11
-        desc = f"d20 {roll} + {modifier} vs 11: {'success' if success else 'failure'}."
+        roll = engine.die(seed, turn);modifier = attr[key];success = roll + modifier >= difficulty
+        desc = f"d20 {roll} + {modifier} vs {difficulty}: {'success' if success else 'failure'}."
         if kind == "fight":
             s["stamina"] -= 1
             if success:
-                hit = 2 + modifier
+                hit = 2 + modifier + attack_bonus
                 foe["hp"] = max(0, foe["hp"] - hit)
                 desc += f" Dealt {hit} damage."
                 if not foe["hp"]:
@@ -77,7 +77,7 @@ def resolve(state, seed, turn, kind):
                     s["encounter"] = None
                     desc += " Encounter won. +2 XP." + advance(s, 2)
             else:
-                damage(s, 2);desc += " Lost 2 HP."
+                loss=max(1,2-armor);damage(s,loss);desc += f" Lost {loss} HP."
         elif kind == "guard":
             old = s["stamina"];s["stamina"] = min(s["max_stamina"],old+1)
             desc += f" Restored {s['stamina']-old} stamina."
@@ -90,8 +90,8 @@ def resolve(state, seed, turn, kind):
                 damage(s,2);desc += " Lost 2 HP."
         if s["status"] == "ended":
             desc += " Adventure ended (0 HP)."
-        return s, outcome(kind,roll,modifier,success,desc)
-    s,m = world.resolve(state,seed,turn,kind)
+        m=outcome(kind,roll,modifier,success,desc);m["target"]=difficulty;return s,m
+    s,m = world.resolve(state,seed,turn,kind,difficulty=difficulty)
     if kind == "rest" and m["success"]:
         s["stamina"] = s["max_stamina"]
         m["summary"] += " Stamina restored."

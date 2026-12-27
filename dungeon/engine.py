@@ -68,7 +68,7 @@ def die(seed, turn):
     value = hashlib.sha256(f"{RULES_VERSION}:{seed}:{turn}".encode()).digest()
     return int.from_bytes(value[:8], "big") % 20 + 1
 
-def resolve(state, seed, turn, kind, modifiers=None):
+def resolve(state, seed, turn, kind, modifiers=None, difficulty=11):
     """One bounded action per turn. Fixed rules and dice are shared by all branches."""
     if kind not in ACTIONS:
         raise ValueError("Unknown action type.")
@@ -92,15 +92,15 @@ def resolve(state, seed, turn, kind, modifiers=None):
     rewards = {"investigate": "clue", "talk": "clue", "travel": "location", "challenge": "item"}
     roll = die(seed, turn)
     mod = mods[kind]
-    success = roll + mod >= 11
-    summary = f"d20 {roll} + {mod} vs 11: {'success' if success else 'failure'}."
+    success = roll + mod >= difficulty
+    summary = f"d20 {roll} + {mod} vs {difficulty}: {'success' if success else 'failure'}."
     if kind == "challenge" and not success:
         s["hp"] = max(0, s["hp"] - 2)
         summary += " Lost 2 HP."
         if s["hp"] == 0:
             s["status"] = "ended"
             summary += " Adventure ended (0 HP)."
-    return s, {"kind": kind, "roll": roll, "modifier": mod, "target": 11,
+    return s, {"kind": kind, "roll": roll, "modifier": mod, "target": difficulty,
                "success": success, "summary": summary,
                "allowed_event": rewards[kind] if success and s["status"] == "active" else "none"}
 
