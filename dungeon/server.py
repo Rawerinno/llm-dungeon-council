@@ -16,7 +16,7 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8")}
 CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn)?$")
 
-def handler_for(manager, status=ollama.status):
+def handler_for(manager, status=ollama.status, launch_token=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "DungeonCouncil/0.1"
         def log_message(self, fmt, *args):
@@ -73,6 +73,8 @@ def handler_for(manager, status=ollama.status):
             if path in ASSETS:
                 name, mime = ASSETS[path]
                 return self.respond(200, (ROOT / "web" / name).read_bytes(), mime)
+            if path == "/api/launcher-health" and launch_token is not None:
+                return self.respond(200, {"app": "llm-dungeon-council", "token": launch_token})
             if path == "/api/status":
                 return self.respond(200, {"version": __version__, "catalog": engine.MODELS,
                                           "ollama": status(), "rules": engine.RULES_VERSION,
