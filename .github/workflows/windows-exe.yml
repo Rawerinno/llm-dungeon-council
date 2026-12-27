@@ -1,0 +1,62 @@
+name: Windows executable
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pyinstaller==6.12.0
+      - run: python -m unittest discover -s tests -v
+      - name: Build standalone Windows x64 executable
+        shell: pwsh
+        run: python -m PyInstaller --onefile --console --noupx --clean --noconfirm --name LLM-Dungeon-Council --add-data "web;web" launch.py
+      - name: Smoke test packaged application
+        shell: pwsh
+        run: ./packaging/smoke_windows.ps1
+      - name: Create checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash dist/LLM-Dungeon-Council.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  LLM-Dungeon-Council.exe" | Set-Content -Encoding ascii dist/LLM-Dungeon-Council.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dungeon-council-windows-x64
+          path: |
+            dist/LLM-Dungeon-Council.exe
+            dist/LLM-Dungeon-Council.exe.sha256
+          if-no-files-found: error
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: dungeon-council-windows-x64
+          path: release
+      - name: Publish versioned executable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python -c 'from dungeon import __version__; print(__version__)')
+          tag="v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists; not overwriting its assets."
+            exit 0
+          fi
+          gh release create "$tag" release/LLM-Dungeon-Council.exe release/LLM-Dungeon-Council.exe.sha256 --target "$GITHUB_SHA" --title "LLM Dungeon Council $tag (Windows x64)" --notes "Standalone Windows launcher with bundled Python. Double-click to start the local server and open the browser. Demo needs no Ollama; Live mode uses your installed local models. Unsigned research prototype. Campaigns persist in your local app data."

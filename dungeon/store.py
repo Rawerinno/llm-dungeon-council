@@ -1,6 +1,7 @@
 """SQLite repository; a completed shared turn is saved atomically."""
 import json
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 class Store:
@@ -10,8 +11,14 @@ class Store:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("CREATE TABLE IF NOT EXISTS campaigns (id TEXT PRIMARY KEY, title TEXT NOT NULL, updated TEXT NOT NULL, body TEXT NOT NULL)")
+    @contextmanager
     def connect(self):
-        return sqlite3.connect(self.path, timeout=10)
+        db = sqlite3.connect(self.path, timeout=10)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
     def create(self, campaign):
         with self.connect() as db:
             db.execute("INSERT INTO campaigns VALUES (?, ?, ?, ?)", (campaign["id"], campaign["title"], campaign["updated"], json.dumps(campaign, ensure_ascii=False)))

@@ -1,4 +1,4 @@
-# LLM Dungeon Council · v0.1.0
+# LLM Dungeon Council · v0.1.1
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
 
@@ -6,7 +6,15 @@ A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how sma
 
 This is a separate project from [LLM Safety Council](https://github.com/Rawerinno/llm-safety-council). It is not a recreation of a commercial RPG or its rules. The first release is a working research prototype, not a finished RPG.
 
-## Quick start (Windows)
+## One-click Windows launcher
+
+Download the Windows x64 executable from [GitHub Releases](https://github.com/Rawerinno/llm-dungeon-council/releases), extract nothing, and double-click **LLM-Dungeon-Council.exe**. It bundles Python, the application and its web interface, starts a loopback-only server, and opens your default browser. Keep the console window open while playing; close it or press Ctrl+C to stop the server. Double-clicking an already running launcher reopens its browser page instead of starting another server.
+
+It tries to start an installed local Ollama service if it isn't reachable; it never downloads models or installs Ollama automatically. Demo works even without Ollama. A manually started or launcher-started Ollama service is not stopped when the application closes. If port 8766 is occupied, the launcher selects an available loopback port and opens the correct URL automatically.
+
+The executable is an unsigned research prototype. Verify the SHA-256 checksum supplied alongside the release and only run the binary acquired from this repository. Windows may show a SmartScreen warning for unsigned downloads. On Windows, launcher campaigns are stored in your local app data at %LOCALAPPDATA%\\LLMDungeonCouncil\\campaigns.sqlite3; they persist through executable updates. The source-based manual server below uses the repository's data directory instead. Export old campaigns separately if you have already used the source version.
+
+## Manual start (Windows)
 
 Requirements: Python 3.10+ and a browser. Ollama is optional for Demo mode; Live mode requires Ollama running locally with the chosen models.
 
