@@ -203,3 +203,14 @@ button.dice-stage:disabled{opacity:1;cursor:default}
 .image-plan-count{color:#c6ccb7;font-size:12px;margin:6px 0}
 @media(max-width:520px){.cinematic-gallery{gap:7px}.cinematic-gallery .scene-image-frame{--art-height:min(56vh,480px)}.cinematic-strip{justify-content:flex-start}.scene-thumbnail{flex-basis:61px;width:61px}}
 @media(prefers-reduced-motion:reduce){.scene-thumbnail{transition:none}}
+
+/* v0.9.6 — a continuous illustrated reading flow and unobtrusive scene navigation. */
+.cinematic-gallery .cinematic-controls{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;align-items:center;gap:6px;padding:5px 8px;min-height:40px}
+.cinematic-controls>span{grid-column:2;grid-row:1;overflow-wrap:anywhere}
+.scene-nav{grid-row:1;width:32px;height:30px;display:grid;place-items:center;padding:0;border:1px solid #53634e;border-radius:6px;background:#202d23;color:#f0dbaf;font-size:23px;line-height:1}
+#scene-prev{grid-column:1}#scene-next{grid-column:3}
+.scene-nav:hover:enabled,.scene-nav:focus-visible{border-color:#e4c997;background:#354334}
+.scene-nav:disabled{opacity:.35}
+.scene-follow{font-size:11px;padding:4px 10px;justify-self:end}
+#active>.branch-heading{margin-top:16px}
+#active>.art-monitor{margin:12px 0}

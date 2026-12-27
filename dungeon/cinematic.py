@@ -28,7 +28,7 @@ PLAN_INSTRUCTION = (
     " Each has a short English caption (2–5 words) and a concrete visual description"
     " (subject, surroundings, action, camera view; max 220 characters)."
     " Use chronological order. Illustrate what actually happens, not hoped-for successes,"
-    " future choices or extra invented events. Keep the hero's appearance and setting consistent."
+    " future choices or extra invented events. Keep the hero's appearance and setting consistent. Use exact established names for depicted recurring NPCs; never add a character just for continuity. Use established locations and the current world time."
     " Avoid graphic violence, explicit imagery or visible words. Do not repeat nearly identical shots."
 )
 
