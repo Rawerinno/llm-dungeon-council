@@ -9,7 +9,7 @@ import re
 import json
 import textwrap
 from datetime import datetime, timezone
-from . import __version__, engine, ollama, world, combat, advanced, cinematic
+from . import __version__, engine, ollama, world, combat, advanced, cinematic, fighter
 from .art import settings as illustration_settings
 
 def now():
@@ -41,9 +41,16 @@ def create(payload, environment=None, rules_version=None):
     narration=payload.get("narration","detailed")
     if narration not in ("concise","detailed"):
         raise ValueError("Choose concise or detailed narration.")
-    hero = world.character(payload)
+    requested=payload.get("ruleset", advanced.RULES_VERSION)
+    if requested not in (advanced.RULES_VERSION,fighter.RULES_VERSION):
+        raise ValueError("Choose a supported ruleset.")
+    if rules_version is None and requested==fighter.RULES_VERSION:
+        rules_version=fighter.RULES_VERSION
+    if rules_version==fighter.RULES_VERSION and len(models)!=1:
+        raise ValueError("Fighter adventures use one Game Master.")
+    hero = fighter.character(payload) if rules_version==fighter.RULES_VERSION else world.character(payload)
     blueprint = world.blueprint(payload, scenario, location)
-    rules = combat if rules_version == combat.RULES_VERSION else advanced
+    rules = fighter if rules_version==fighter.RULES_VERSION else combat if rules_version == combat.RULES_VERSION else advanced
     level = advanced.difficulty(payload.get("difficulty","adaptive"))
     illustrations = illustration_settings(payload)
     return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": rules.RULES_VERSION, "difficulty":level, "narration":narration, "character": hero, "starting_world": blueprint, "illustrations": illustrations,
@@ -80,6 +87,8 @@ def requires_roll(campaign, action):
     """Decide whether a check is required without invoking the seeded die."""
     kind=action["kind"]
     rules=campaign.get("rules")
+    if rules==fighter.RULES_VERSION:
+        return any(fighter.requires_roll(b["state"],action) for b in campaign["branches"].values())
     if kind in ("rest","heal","routine",*advanced.TRADE):
         return False
     for branch in campaign["branches"].values():
@@ -100,8 +109,8 @@ def requires_roll(campaign, action):
 def run_branch(campaign, model, action, generate=ollama.generate):
     branch = campaign["branches"][model]
     turn = campaign["turn"] + 1
-    rules = {advanced.RULES_VERSION:advanced, combat.RULES_VERSION: combat, world.RULES_VERSION: world}.get(campaign.get("rules"), engine)
-    state, mechanics = rules.resolve(branch["state"], campaign["seed"], turn, action["kind"], **({"item_id":action.get("item_id")} if rules is advanced else {}))
+    rules = {fighter.RULES_VERSION:fighter, advanced.RULES_VERSION:advanced, combat.RULES_VERSION: combat, world.RULES_VERSION: world}.get(campaign.get("rules"), engine)
+    state, mechanics = rules.resolve(branch["state"], campaign["seed"], turn, action["kind"], **({"item_id":action.get("item_id")} if rules is advanced else {"action":action} if rules is fighter else {}))
     started = time.perf_counter()
     status, error, tokens = "ok", None, {}
     narrative, choices, proposal, accepted = "", [], None, None
@@ -156,7 +165,9 @@ def run_branch(campaign, model, action, generate=ollama.generate):
             "accepted_event": accepted, "status": status, "error": error, "latency_seconds": latency,
             "tokens": tokens, "output_token_limit": cinematic.output_limit(campaign.get("narration")=="concise", planned), "simulated": campaign["mode"] == "demo"}
 
-def validate_action(payload):
+def validate_action(payload, rules=None):
+    if rules==fighter.RULES_VERSION and isinstance(payload,dict) and payload.get("kind")!="auto":
+        return fighter.validate_action(payload)
     if not isinstance(payload, dict) or payload.get("kind") not in (*advanced.ACTIONS,"auto"):
         raise ValueError("Choose a supported action type.")
     a={"kind": payload["kind"], "text": engine.text(payload.get("text"), "Player action", 1, 600)}
@@ -210,7 +221,7 @@ class Manager:
             error = self.last_errors.get(ident)
         return {"campaign": c, "pending": pending, "last_error": error, "metrics": metrics(c)}
     def start(self, ident, payload, batch_id=None):
-        action = validate_action(payload)
+        if not isinstance(payload,dict):raise ValueError("Expected action object.")
         manual_roll=payload.get("manual_roll",False)
         if type(manual_roll) is not bool:
             raise ValueError("Invalid manual-roll preference.")
@@ -225,9 +236,10 @@ class Manager:
             campaign = self.store.get(ident)
             if campaign is None:
                 raise LookupError("Campaign not found.")
-            allowed={advanced.RULES_VERSION:advanced.ACTIONS,combat.RULES_VERSION:combat.ACTIONS}.get(campaign.get("rules"),engine.ACTIONS)
+            action = validate_action(payload,campaign.get("rules"))
+            allowed={fighter.RULES_VERSION:fighter.ACTIONS,advanced.RULES_VERSION:advanced.ACTIONS,combat.RULES_VERSION:combat.ACTIONS}.get(campaign.get("rules"),engine.ACTIONS)
             if action["kind"]=="auto":
-                if batch_id or campaign["mode"]!="live" or campaign["rules"]!=advanced.RULES_VERSION or len(campaign["models"])!=1:
+                if batch_id or campaign["mode"]!="live" or campaign["rules"] not in (advanced.RULES_VERSION,fighter.RULES_VERSION) or len(campaign["models"])!=1:
                     raise ValueError("Automatic intent is available for single-model live adventures.")
             elif action["kind"] not in allowed:
                 raise ValueError("This archived campaign uses an older ruleset.")
@@ -274,7 +286,7 @@ class Manager:
                 try:
                     classified=self.classify(campaign["models"][0],campaign,action["text"],campaign["seed"]+expected+1)
                     # Validate again even when a test adapter or custom classifier is used.
-                    resolved=validate_action({"text":action["text"],**classified})
+                    resolved=validate_action({"text":action["text"],**classified},campaign.get("rules"))
                     if resolved["kind"]=="auto":raise ValueError("Recursive auto intent.")
                     action={**resolved,"input_kind":"auto","classification_seconds":round(time.perf_counter()-started,3)}
                 except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError):
@@ -287,6 +299,8 @@ class Manager:
                 with self.lock:
                     self.roll_signal=signal
                     self.pending.update(phase="awaiting_roll",roll_id=uuid.uuid4().hex)
+                    if campaign.get("rules")==fighter.RULES_VERSION:
+                        self.pending["roll_label"]=fighter.roll_label(campaign["branches"][campaign["models"][0]]["state"],action)
                 signal.wait()
                 with self.lock:
                     if self.pending["phase"]=="cancelled":

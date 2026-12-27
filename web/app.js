@@ -5,6 +5,40 @@ let deleteCandidate=null,deleting=false,diceKey=null,diceIsRolling=false,diceCan
 try{diceMuted=localStorage.getItem("dungeon-dice-muted")==="true";}catch(_){}
 let imageSettingsKey=null,screen="new",researchView="evaluation",benchmarkChosen=new Set();
 const worldPanels=new Map();
+const FIGHTER='srd-fighter-v1',legacyActions=Array.from($('action-kind').options).map(o=>[o.value,o.textContent]);
+const fighterActions=[['auto','Automatic · GM decides'],['check','Ability / skill check'],['save','Saving throw'],['initiative','Roll initiative'],['attack','Attack'],['dodge','Dodge'],['second_wind','Second Wind'],['short_rest','Short rest'],['long_rest','Long rest'],['death_save','Death saving throw'],['recover','Wait to recover'],['move','Move · no roll'],['prepare','Prepare weapon'],['routine','Routine · no roll']];
+let fighterScenarios=[],fighterCharacter={},fighterWeapons={},fighterSkills={},legacyStarter={},lastScenario=-1,actionRules=null;
+const signed=v=>v<0?String(v):'+'+v;
+function randomScenario(){
+ if(!fighterScenarios.length)return;
+ let index=Math.floor(Math.random()*fighterScenarios.length);
+ if(index===lastScenario&&fighterScenarios.length>1)index=(index+1)%fighterScenarios.length;
+ lastScenario=index;const a=fighterScenarios[index];$('title').value=a.title;$('location').value=a.location;$('scenario').value=a.scenario;$('seed').value=String(crypto.getRandomValues(new Uint32Array(1))[0]>>>1);
+}
+function setupRules(){
+ const fighter=$('ruleset').value===FIGHTER;
+ $('fighter-help').hidden=!fighter;$('legacy-help').hidden=fighter;
+ $('fighter-preview').hidden=!fighter;$('random-scenario').hidden=!fighter;$('legacy-archetype').hidden=fighter;$('legacy-difficulty').hidden=fighter;
+ if(fighter){$('appearance').value=fighterCharacter.appearance||'';randomScenario();}
+ else{if(legacyStarter.title){$('title').value=legacyStarter.title;$('location').value=legacyStarter.location;$('scenario').value=legacyStarter.scenario;$('seed').value='42';}$('appearance').value=defaultCharacter.appearance||'';}
+}
+$('ruleset').onchange=setupRules;$('random-scenario').onclick=randomScenario;
+$('fighter-weapon').onchange=()=>{$('fighter-preview').querySelector('span').textContent='HP 14 · AC '+(fighterWeapons[$('fighter-weapon').value]?.ac||19)+' · Proficiency +2';};
+function fillOptions(id,items){const select=$(id);select.replaceChildren();for(const [v,label] of items){const o=el('option',label);o.value=v;select.append(o);}}
+function fighterFields(){
+ const active=current?.campaign?.rules===FIGHTER,k=$('action-kind').value;
+ $('fighter-action-fields').hidden=!active||!['check','save','attack','prepare'].includes(k);
+ $('fighter-check-fields').hidden=!['check','save'].includes(k);$('fighter-skill-wrap').hidden=k!=='check';
+ $('fighter-advantage-wrap').hidden=!['check','save','attack'].includes(k);$('fighter-prepare-wrap').hidden=k!=='prepare';$('fighter-bonus-wrap').hidden=k!=='attack';
+}
+function fighterActionData(){
+ const kind=$('action-kind').value;
+ if(kind==='check'||kind==='save')return {ability:$('fighter-ability').value,skill:kind==='check'?$('fighter-skill').value:'',dc:Number($('fighter-dc').value),advantage:$('fighter-advantage').value};
+ if(kind==='prepare')return {weapon:$('fighter-prepare').value};
+ if(kind==='attack')return {advantage:$('fighter-advantage').value,second_wind:$('fighter-bonus').checked};
+ return {};
+}
+
 let benchmarkCatalog=null,benchmarkActive=null,benchmarkData=null,benchmarkPoll=null,benchmarkToken=0,imageReady=false,equipment={},branchFocus="",catalog={},archetypes={},defaultScenario="",defaultCharacter={},ollama=null,chosen=new Set(),activeId=null,current=null,isLoading=false,isSending=false,isArtSending=false,poll=null,historyOpen=false,selectionToken=0;
 function message(id,text,error=false){const n=$(id);n.textContent=text;n.classList.toggle('error',error);}
 async function api(path,method='GET',body){
@@ -41,6 +75,7 @@ function showScreen(next,scroll=false){
  if(next==='play'&&!activeId)next='new';
  if(next==='play'&&!$('review-panel').hidden){$('review-panel').hidden=true;$('review-toggle').textContent='Open blind review';setBlindUI(false);}
  screen=next;
+ const helpFighter=next==='new'?$('ruleset').value===FIGHTER:current?.campaign?.rules===FIGHTER;$('fighter-help').hidden=!helpFighter;$('legacy-help').hidden=helpFighter;
  $('empty').hidden=next!=='new';$('active').hidden=next!=='play';$('research-workspace').hidden=next!=='research';
  $('nav-play').disabled=!activeId;
  for(const id of ['new','play','research']){const n=$('nav-'+id);n.classList.toggle('selected',id===next);if(id===next)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');}
@@ -48,7 +83,7 @@ function showScreen(next,scroll=false){
  if(current)$('research-campaign-name').textContent=current.campaign.title;
  if(scroll)window.scrollTo(0,0);
 }
-$('nav-new').onclick=()=>showScreen('new',true);
+$('nav-new').onclick=()=>{if(screen!=='new'&&$('ruleset').value===FIGHTER)randomScenario();showScreen('new',true);};
 $('nav-play').onclick=()=>showScreen('play',true);
 $('nav-research').onclick=()=>{selectResearchView(current?'evaluation':'benchmark');showScreen('research',true);};
 $('tab-evaluation').onclick=()=>selectResearchView('evaluation');
@@ -61,6 +96,9 @@ async function refreshStatus(initial=false){
   const x=await api('/api/status');catalog=x.catalog;ollama=x.ollama;archetypes=x.archetypes||{};equipment=x.equipment||{};defaultScenario=x.default_scenario;defaultCharacter=x.default_character||{};
   $('connection').textContent=ollama.available?'Ollama · '+Object.values(ollama.models).filter(m=>m.installed).length+'/6 ready':'Start Ollama';
   if(initial){$('title').value=x.default_title;$('scenario').value=x.default_scenario;$('location').value=x.default_location;chosen=new Set(Object.keys(catalog).filter(m=>ollama?.models?.[m]?.installed).slice(0,1));benchmarkChosen=new Set(chosen);$('trade-item').replaceChildren();for(const [id,item] of Object.entries(equipment)){const o=el('option',item.name+' · '+item.price+' coins');o.value=id;$('trade-item').append(o);}$('character-name').value=defaultCharacter.name||'Rowan';$('appearance').value=defaultCharacter.appearance||'';$('archetype').replaceChildren();for(const [id,a] of Object.entries(archetypes)){const o=el('option',a.label);o.value=id;$('archetype').append(o);}}
+  fighterScenarios=x.fighter_scenarios||[];fighterCharacter=x.fighter_character||{};fighterSkills=x.fighter_skills||{};fighterWeapons=x.fighter_weapons||{};
+  legacyStarter={title:x.default_title,scenario:x.default_scenario,location:x.default_location};
+  if(initial){fillOptions('fighter-ability',Object.keys(fighterCharacter.scores||{}).map(a=>[a,a]));fillOptions('fighter-skill',[['','None'],...Object.entries(fighterSkills).map(([skill,ability])=>[skill,skill+' · '+ability])]);fillOptions('fighter-prepare',Object.entries(fighterWeapons).map(([id,w])=>[id,w.name+' · '+w.mastery]));setupRules();}
   renderModels();document.body.classList.add('ready');
  }catch(e){$('connection').textContent='Local server unavailable';message('create-status',e.message,true);}
  finally{$('refresh-status').disabled=false;}
@@ -135,7 +173,7 @@ $('create-form').onsubmit=async ev=>{
  ev.preventDefault();if(isLoading||chosen.size!==1){message('create-status','Choose one installed Game Master.',true);return;}
  isLoading=true;$('create').disabled=true;message('create-status','Creating campaign…');
  try{
-  const x=await api('/api/campaigns','POST',{title:$('title').value,scenario:$('scenario').value,location:$('location').value,mode:$('mode').value,seed:Number($('seed').value),concurrency:Number($('concurrency').value),models:[...chosen],character_name:$('character-name').value,archetype:$('archetype').value,appearance:$('appearance').value,quest_title:$('quest-title').value,quest_objective:$('quest-objective').value,npc_name:$('npc-name').value,npc_description:$('npc-description').value,difficulty:$('difficulty').value,narration:$('narration-style').value,illustrations:{mode:$('art-mode').value,refine:$('refine-art').checked,quality:$('art-quality').value,backend:$('art-backend').value,scope:$('art-scope').value,background:$('background-art').checked,reuse:$('reuse-art').checked,turn_images:$('art-turn-images').value}});
+  const x=await api('/api/campaigns','POST',{title:$('title').value,scenario:$('scenario').value,location:$('location').value,mode:$('mode').value,ruleset:$('ruleset').value,weapon:$('fighter-weapon').value,seed:Number($('seed').value),concurrency:Number($('concurrency').value),models:[...chosen],character_name:$('character-name').value,archetype:$('archetype').value,appearance:$('appearance').value,quest_title:$('quest-title').value,quest_objective:$('quest-objective').value,npc_name:$('npc-name').value,npc_description:$('npc-description').value,difficulty:$('difficulty').value,narration:$('narration-style').value,illustrations:{mode:$('art-mode').value,refine:$('refine-art').checked,quality:$('art-quality').value,backend:$('art-backend').value,scope:$('art-scope').value,background:$('background-art').checked,reuse:$('reuse-art').checked,turn_images:$('art-turn-images').value}});
   message('create-status','Campaign saved.');await openCampaign(x.campaign.id);
  }catch(e){message('create-status',e.message,true);}
  finally{isLoading=false;selectionChanged();}
@@ -363,18 +401,39 @@ function renderArtMonitor(art){
 }
 function renderHero(c,art,pending){
  const hero=c.character||defaultCharacter, attributes=hero.attributes||{wits:2,presence:1,agility:1,might:2};
+ const fighter=c.rules===FIGHTER, s=c.branches[c.models[0]].state;
+ if(actionRules!==c.rules){fillOptions('action-kind',fighter?fighterActions:legacyActions);$('action-kind').value='auto';actionRules=c.rules;}
+ $('fighter-vitals').hidden=!fighter;$('fighter-sheet').hidden=!fighter;$('fighter-quick-actions').hidden=!fighter;
+ if(fighter){
+  const vitals=$('fighter-vitals');vitals.replaceChildren();
+  for(const [label,value] of [['HP',s.hp+' / '+s.max_hp],['AC',s.ac],['Initiative',signed(hero.attributes.DEX)],['Proficiency',signed(hero.proficiency)]]){
+   const tile=el('div','','fighter-stat');tile.append(el('span',label),el('strong',value));vitals.append(tile);
+  }
+  const health=bar(s.hp,s.max_hp,'health');health.classList.add('fighter-hp-meter');vitals.append(health);
+  const gear=el('div','','fighter-resource');gear.append(el('strong',fighterWeapons[s.weapon]?.name||s.weapon),el('span',(fighterWeapons[s.weapon]?.mastery||'')+' · Defense'));vitals.append(gear);
+  const resources=el('div','','fighter-resource');resources.append(el('span','Second Wind'),el('strong',s.second_wind+' / 2'),el('span','Hit Die'),el('strong',s.hit_dice+' / 1'));vitals.append(resources);
+  const features=$('fighter-features');features.replaceChildren(el('p','Saving throws: '+hero.saving_throws.join(', ')),el('p','Skills: '+hero.skills.join(', ')),el('p','Defense · '+hero.feats.join(' · ')),el('p','Masteries: '+hero.weapon_masteries.map(w=>fighterWeapons[w]?.name||w).join(', ')));
+ }
+
  $('hero-name').textContent=c.character?hero.name:'Adventurer (legacy rules)';
- $('hero-class').textContent=archetypes[hero.archetype]?.label||'Investigator';
+ $('hero-class').textContent=fighter?'Level 1 Fighter · Human Soldier':archetypes[hero.archetype]?.label||'Investigator';
  $('hero-appearance').textContent=c.character?hero.appearance:'';
  $('hero-attributes').replaceChildren();
- for(const [key,glyph,label,action] of stats){
+ if(fighter){
+  for(const [key,label] of [['STR','Strength'],['DEX','Dexterity'],['CON','Constitution'],['INT','Intelligence'],['WIS','Wisdom'],['CHA','Charisma']]){
+   const tile=el('div','','attribute fighter-ability');tile.append(el('div',label,'attribute-label'),el('strong',hero.scores[key],'ability-score'),el('span',signed(attributes[key]),'ability-modifier'));$('hero-attributes').append(tile);
+  }
+ }else for(const [key,glyph,label,action] of stats){
   const v=attributes[key], tile=el('div','','attribute'), head=el('div','','attribute-head');
   head.append(el('span',glyph,'stat-icon'),el('strong','+'+v));tile.append(head,el('div',label,'attribute-label'),bar(v,3,'attribute-meter'));$('hero-attributes').append(tile);
   const option=[...$('action-kind').options].find(o=>o.value===action);if(option)option.textContent=action[0].toUpperCase()+action.slice(1)+' · +'+v;
  }
+ if(!fighter){
  const combatRules=['lantern-rules-v3','lantern-rules-v4'].includes(c.rules),advanced=c.rules==='lantern-rules-v4';
  for(const option of $('action-kind').options){if(['fight','guard','flee','heal'].includes(option.value))option.hidden=option.disabled=!combatRules;else if(['buy','sell','equip','routine'].includes(option.value))option.hidden=option.disabled=!advanced;else if(option.value==='auto')option.hidden=option.disabled=!(advanced&&c.mode==='live'&&c.models.length===1);}
  if($('action-kind').selectedOptions[0]?.disabled){$('action-kind').value='investigate';$('manual-action-controls').open=true;}
+ }
+ fighterFields();
  const cfg=c.illustrations||{};const mode=cfg.mode||(cfg.auto_events?'balanced':'performance');
  $('active-art-mode').value=mode;$('active-art-mode').disabled=!!pending||!!art?.busy||c.mode!=='live';
  const settingsKey=c.id+JSON.stringify(cfg);
@@ -462,6 +521,7 @@ $('generate-art').onclick=async()=>{
 
 
 function updateTrade(){
+ fighterFields();
  const kind=$('action-kind').value,trade=['buy','sell','equip'].includes(kind);$('trade-fields').hidden=!trade;
  const item=equipment[$('trade-item').value];$('trade-info').textContent=item?item.rarity+' · '+item.slot+' · '+item.price+' coins'+(item.power?' · power +'+item.power:''):'';
 }
@@ -546,7 +606,7 @@ function renderDice(c,pending){
  if(awaiting){
   panel.hidden=false;panel.classList.add('awaiting');button.disabled=false;
   $('cancel-roll').hidden=false;$('cancel-roll').disabled=false;
-  $('dice-turn').textContent='Turn '+pending.turn;$('dice-face').textContent='D20';$('dice-outcome').textContent='Click to roll';$('dice-math').textContent='Your action is waiting for the dice.';$('dice-announce').textContent='Roll D20 to continue.';
+  $('dice-turn').textContent='Turn '+pending.turn;$('dice-face').textContent='D20';$('dice-outcome').textContent='Click to roll';$('dice-math').textContent=pending.roll_label||'Your action is waiting for the dice.';$('dice-announce').textContent='Roll D20 to continue.';
   if(screen==='play'){button.focus({preventScroll:true});panel.scrollIntoView({block:'nearest',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}
   return;
  }
@@ -559,12 +619,12 @@ function renderDice(c,pending){
  panel.hidden=!!pending||!Number.isInteger(m?.roll)||m.roll<1||m.roll>20;
  if(panel.hidden)return;
  const modifier=Number.isInteger(m.modifier)?m.modifier:0;
- const total=m.roll+modifier,expression=m.roll+(modifier<0?' − '+Math.abs(modifier):' + '+modifier)+' = '+total+(Number.isInteger(m.target)?' · DC '+m.target:'');
+ const selected=m.selected_roll??m.roll,total=m.total??selected+modifier,expression=(m.rolls?.length>1?m.rolls.join(' / ')+' → ':'')+selected+(modifier<0?' − '+Math.abs(modifier):' + '+modifier)+' = '+total+(Number.isInteger(m.target)?' · '+(m.kind==='attack'?'AC ':'DC ')+m.target:'');
  const shared=c.models.length>1&&!model;
- const result=shared?'Shared roll':m.success?'Success':'Failed';
+ const result=shared?'Shared roll':m.kind==='initiative'?'Initiative':m.kind==='attack'?(m.success?'Hit':'Miss'):m.success?'Success':'Failed';
  $('dice-turn').textContent='Turn '+row.turn;
  panel.classList.toggle('success',!shared&&!!m.success);panel.classList.toggle('failed',!shared&&!m.success);
- die.classList.add('landed');$('dice-face').textContent=String(m.roll);$('dice-outcome').textContent=result;$('dice-math').textContent=shared?'See each Game Master for the outcome.':expression;$('dice-announce').textContent='D20 rolled '+m.roll+'. '+(shared?'':expression+'. '+result+'.');
+ die.classList.add('landed');$('dice-face').textContent=String(selected);$('dice-outcome').textContent=result;$('dice-math').textContent=shared?'See each Game Master for the outcome.':expression;$('dice-announce').textContent='D20 rolled '+m.roll+'. '+(shared?'':expression+'. '+result+'.');
 }
 $('dice-roll').onclick=async()=>{
  const p=current?.pending;if(!p||p.phase!=='awaiting_roll'||diceIsRolling||diceCancelling)return;
@@ -600,7 +660,7 @@ function render(snapshot){
  const {campaign:c,pending,metrics}=snapshot;const artBusy=!!snapshot.art?.busy||isArtSending;const artBlocking=!!(snapshot.art?.blocking??snapshot.art?.busy)||isArtSending;const memoryBusy=!!snapshot.memory?.pending;
  showScreen(screen);
  $('campaign-title').textContent=c.title;$('campaign-scenario').textContent=c.scenario;
- $('campaign-mode').textContent=c.mode==='demo'?'Archived simulation':'Live Ollama · '+c.models.length+' Game Master'+(c.models.length===1?'':'s');
+ $('campaign-mode').textContent=c.rules===FIGHTER?'5E · Fighter level 1':c.mode==='demo'?'Archived simulation':'Live Ollama · '+c.models.length+' Game Master'+(c.models.length===1?'':'s');
  renderHero(c,snapshot.art,pending);
  renderDice(c,pending);
  $('review-toggle').disabled=!c.turn;$('export-research').disabled=!c.turn;$('reveal-research').disabled=!c.turn;
@@ -616,6 +676,15 @@ function render(snapshot){
  else message('turn-status',c.turn?'Turn '+c.turn+' saved.':'Describe your action.');
  renderMemory(snapshot);
  const focus=$('branch-focus');if(focus.options.length!==c.models.length+1||[...focus.options].slice(1).some((o,i)=>o.value!==c.models[i])){focus.replaceChildren();const all=el('option','All Game Masters');all.value='';focus.append(all);for(const id of c.models){const o=el('option',catalog[id]||id);o.value=id;focus.append(o);}}if(branchFocus&&!c.models.includes(branchFocus))branchFocus='';focus.value=branchFocus;focus.hidden=c.models.length===1;$('story-heading').textContent=c.models.length===1?'Story':'Parallel adventures'; 
+ const fighter=c.rules===FIGHTER;
+ if(fighter){
+  const s=c.branches[c.models[0]].state;const box=$('fighter-quick-actions');box.replaceChildren();
+  let actions=s.hp===0?(s.stable?[['recover','Recover','I wait until I regain consciousness.']]:[['death_save','Death save','I make a death saving throw.']]):s.encounter?[['attack','Attack','I attack with my equipped weapon.'],['dodge','Dodge','I dodge the opponent’s attacks.']]:[['initiative','Start combat','I prepare to fight the opponent.'],['short_rest','Short rest','I take a short rest.'],['long_rest','Long rest','I take a long rest.']];
+  if(s.hp>0&&s.second_wind>0)actions.push(['second_wind','Second Wind','I use Second Wind.']);
+  for(const [kind,label,action] of actions){const button=el('button',label,'secondary');button.type='button';button.disabled=$('send').disabled;button.onclick=()=>{$('action-kind').value=kind;$('action-text').value=action;fighterFields();$('action-text').focus();};box.append(button);}
+  $('action-kind').disabled=$('send').disabled;
+  for(const input of $('fighter-action-fields').querySelectorAll('input,select'))input.disabled=$('send').disabled;
+ }
  const grid=$('branches');grid.replaceChildren();grid.classList.toggle('focused',!!branchFocus||c.models.length===1);
  for(const id of c.models){
   if(branchFocus&&id!==branchFocus)continue;
@@ -632,12 +701,16 @@ function render(snapshot){
   }
   const state=el('div','','branch-state'),nums=el('div','','state-grid');
   const worldDetails=el('details','','branch-details');worldDetails.open=worldPanels.get(id)||false;worldDetails.append(el('summary','Character, quests & world'));worldDetails.addEventListener('toggle',()=>{if(worldDetails.isConnected)worldPanels.set(id,worldDetails.open);});
-  for(const [label,value] of [['HP',s.hp+' / '+s.max_hp],['Supplies',s.supplies]]){
+  for(const [label,value] of (fighter?[]:[['HP',s.hp+' / '+s.max_hp],['Supplies',s.supplies]])){
    const n=el('div');n.append(el('span',label),el('strong',value),bar(label==='HP'?s.hp:s.supplies,label==='HP'?s.max_hp:3,label==='HP'?'health':'supplies'));nums.append(n);
   }
   const loc=el('div');loc.append(el('span','Location','location-label'),el('div',s.location,'location'));
-  state.append(nums,loc);card.append(state);worldDetails.append(el('div','Inventory: '+s.inventory.join(' · '),'facts'),el('div','Clues: '+(s.clues.join(' · ')||'None yet'),'facts'));
-  if(s.level){
+  if(!fighter)state.append(nums);state.append(loc);card.append(state);worldDetails.append(el('div','Inventory: '+s.inventory.join(' · '),'facts'),el('div','Clues: '+(s.clues.join(' · ')||'None yet'),'facts'));
+  if(fighter){
+   if(s.encounter){const foe=el('div','','fighter-enemy');foe.append(el('strong',s.encounter.name),el('span','AC '+s.encounter.ac+' · HP '+s.encounter.hp+' / '+s.encounter.max_hp+' · Round '+s.encounter.round),bar(s.encounter.hp,s.encounter.max_hp,'health'));card.append(foe);}
+   if(s.hp===0){card.append(el('div',s.status==='ended'?'Character died':s.stable?'Stable · unconscious':'Death saves: '+s.death_successes+'/3 successes · '+s.death_failures+'/3 failures','encounter-alert'));}
+  }
+  if(s.level&&!fighter){
    const progression=el('div','','combat-panel'),header=el('div','','journal-heading');header.append(el('strong','Level '+s.level),el('span',s.xp+' XP','quest-pill'));progression.append(header,bar(s.level>=5?4:s.xp%4,4,'level-meter'));
    const stamina=el('div','','state-grid');const st=el('div');st.append(el('span','Stamina'),el('strong',s.stamina+' / '+s.max_stamina),bar(s.stamina,s.max_stamina,'stamina-meter'));const healing=el('div');healing.append(el('span','Healing draughts'),el('strong',s.healing_draughts));stamina.append(st,healing);progression.append(stamina);
    if(s.encounter){const foe=el('div','','enemy-card');foe.append(el('div','⚔ Active encounter','enemy-label'),el('strong',s.encounter.name),el('div',s.encounter.description,'journal-note'),el('div','Opponent HP '+s.encounter.hp+' / '+s.encounter.max_hp,'journal-note'),bar(s.encounter.hp,s.encounter.max_hp,'health'));progression.append(foe);}
@@ -647,12 +720,13 @@ function render(snapshot){
   }
   if(s.quests||s.npcs)worldDetails.append(worldJournal(s));if(s.gear)worldDetails.append(advancedPanel(s));
   const log=el('div','','turn-log');
-  if(!last){log.append(el('p','Awaiting the first player action.','muted'));}
+  if(!last){log.append(el('p',fighter?c.scenario:'Awaiting the first player action.',fighter?'narration':'muted'));}
   for(const row of (historyOpen?b.history:b.history.slice(-1))){
    const entry=el('div','','turn-entry');
    entry.append(el('p','TURN '+row.turn+(row.simulated?' · DEMO':''),'turn-meta'),el('p',row.action.text,'action-summary'),el('p',row.display_narrative||row.narrative,'narration'));
    if(Number.isInteger(row.mechanics.roll)&&(row!==last||c.models.length>1)){const result=el('p',(row.mechanics.success?'Success':'Failed')+' · d20 '+row.mechanics.roll+(Number.isInteger(row.mechanics.modifier)?' + '+row.mechanics.modifier:''),'roll-result');entry.insertBefore(result,entry.lastChild);}else if(row.action.kind==='routine'){entry.insertBefore(el('p',row.mechanics.success?'No roll needed':'Action blocked','roll-result'),entry.lastChild);}
    const turnDetails=el('details','','turn-details');turnDetails.append(el('summary','Turn details'),el('p',row.action.kind+' · '+row.mechanics.summary,'outcome'));if(row.display_narrative&&row.display_narrative!==row.narrative)turnDetails.append(el('p',row.narrative,'narration'));
+   if(fighter){entry.append(el('p',row.mechanics.summary,'fighter-mechanics'));}
    if(row.accepted_event)turnDetails.append(el('p','Accepted '+row.accepted_event.kind+': '+(row.accepted_event.target?row.accepted_event.target+' — ':'')+row.accepted_event.detail,'outcome'));
    if(row.error)entry.append(el('p',row.error,'problem'));
    if(['ok','rule_violation'].includes(row.status)&&c.mode==='live'){
@@ -668,7 +742,7 @@ function render(snapshot){
    if(turnDetails.children.length>1)entry.append(turnDetails);
    if(row===last&&row.choices.length&&!pending&&!finished){
     const choices=el('div','','choices');
-    for(const [i,choice] of row.choices.entries()){const b=el('button',row.choice_labels?.[i]||choice);b.title=choice;b.type='button';b.onclick=()=>{$('action-text').value=choice;$('action-text').focus();message('turn-status','Review your action, then submit.');};choices.append(b);}
+    for(const [i,choice] of row.choices.entries()){const b=el('button',row.choice_labels?.[i]||choice);b.title=choice;b.type='button';b.onclick=()=>{if(fighter){$('action-kind').value='auto';fighterFields();}$('action-text').value=choice;$('action-text').focus();message('turn-status','Review your action, then submit.');};choices.append(b);}
     entry.append(choices);
    }
    log.append(entry);
@@ -687,8 +761,8 @@ $('action-form').onsubmit=async ev=>{
  unlockDiceAudio();
  isSending=true;$('send').disabled=true;message('turn-status','Submitting action…');
  try{
-  await api('/api/campaigns/'+id+'/turn','POST',{kind:$('action-kind').value,text:$('action-text').value,expected_turn:current.campaign.turn,manual_roll:true,art_model:branchFocus||current.campaign.models[0],...(['buy','sell','equip'].includes($('action-kind').value)?{item_id:$('trade-item').value}:{})});
-  if(token===selectionToken){$('action-text').value='';}
+  await api('/api/campaigns/'+id+'/turn','POST',{kind:$('action-kind').value,text:$('action-text').value,expected_turn:current.campaign.turn,manual_roll:true,art_model:branchFocus||current.campaign.models[0],...(current.campaign.rules===FIGHTER?fighterActionData():['buy','sell','equip'].includes($('action-kind').value)?{item_id:$('trade-item').value}:{})});
+  if(token===selectionToken){$('action-text').value='';if(current?.campaign.rules===FIGHTER){$('action-kind').value='auto';$('fighter-bonus').checked=false;fighterFields();}}
  }catch(e){if(token===selectionToken){message('turn-status',e.message,true);isSending=false;$('send').disabled=false;return;}}
  finally{isSending=false;}
  if(token===selectionToken)await loadSnapshot(token);
