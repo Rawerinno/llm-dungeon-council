@@ -24,7 +24,7 @@ ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|s
 BENCHMARK = re.compile(r"^/api/benchmarks/([0-9a-f]{32})(?:/(pause|resume|report.csv))?$")
 MEMORY = re.compile(r"^/api/campaigns/([0-9a-f]{32})/memory$")
 RESEARCH = re.compile(r"^/api/campaigns/([0-9a-f]{32})/(review|research|research.csv)$")
-EVENT_ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art/event/([0-5])/([1-9][0-9]{0,2})$")
+EVENT_ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art/event/([0-5])/([1-9][0-9]{0,2})(?:/(action))?$")
 
 def handler_for(manager, status=ollama.status, launch_token=None, art_generator=None, art_probe=None, allow_fixtures=False, memory_respond=None):
     art = ArtManager(manager, art_generator, probe=art_probe) if art_generator else ArtManager(manager, probe=art_probe)
@@ -116,7 +116,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                 if backend not in ("intel","webui"):return self.error(400,"Unknown image engine.")
                 return self.respond(200, art.check(backend))
             if match := EVENT_ART.fullmatch(path):
-                data = art.event_image(match.group(1), int(match.group(2)), int(match.group(3)))
+                data = art.event_image(match.group(1), int(match.group(2)), int(match.group(3)), match.group(4) or "outcome")
                 if data is not None:
                     return self.respond(200, data, "image/png")
                 return self.error(404, "Artwork not found.")
