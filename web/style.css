@@ -142,3 +142,45 @@ button.dice-stage:disabled{opacity:1;cursor:default}
 .dice-result.awaiting .dice-face{font-size:20px;letter-spacing:-.03em}
 #cancel-roll{margin-left:auto;white-space:nowrap;align-self:center}
 @media(max-width:520px){.dice-result.awaiting{flex-wrap:wrap;gap:12px}#cancel-roll:not([hidden]){margin-left:auto;font-size:12px}}
+
+
+/* v0.9.3 — the artwork determines the dimensions of its frame, not vice versa.
+   A width cap derived from the native aspect ratio keeps the image within the
+   viewport height without introducing a letterboxed image element. */
+.scene-pictures{justify-items:center;align-items:start}
+.scene-image-frame,.event-art,.branch-scene{
+  --art-height:min(52vh,560px);
+  width:min(100%,calc(var(--art-height) * var(--art-ratio,1) + 2px));
+  min-width:0;max-width:100%;
+  margin-inline:auto;justify-self:center;align-self:start;
+  aspect-ratio:auto;max-height:none;
+}
+.scene-pictures:has(> [hidden])>.scene-image-frame:not([hidden]),
+.scene-pictures:has(> :only-child)>figure{--art-height:min(64vh,680px)}
+.scene-column .scene-visual .scene-image-frame img,
+.scene-pictures .event-art img,
+.branch-scene img{
+  display:block;width:100%;height:auto;max-width:100%;max-height:none;min-height:0;
+  object-fit:contain;object-position:center;background:transparent;
+}
+.branch-grid.focused .branch-scene{aspect-ratio:auto;max-height:none}
+.character-column .hero-panel .portrait-frame{
+  --art-height:min(39vh,380px);
+  width:min(100%,calc(var(--art-height) * var(--art-ratio,1) + 2px));
+  min-width:0;max-width:100%;align-self:center;justify-self:center;
+  margin:12px auto 0;border-radius:9px;overflow:hidden;
+  border:1px solid #53634e;background:transparent;
+}
+.character-column .hero-panel .portrait-frame img{
+  display:block;width:100%;height:auto;max-width:100%;max-height:none;min-height:0;
+  object-fit:contain;object-position:center;
+}
+@media(max-width:850px){
+  .character-column .hero-panel .portrait-frame{--art-height:min(32vh,230px);margin:6px;max-width:calc(100% - 12px);align-self:start}
+}
+@media(max-width:520px){
+  .scene-image-frame,.event-art,.branch-scene{--art-height:min(42vh,360px)}
+  .scene-pictures:has(> [hidden])>.scene-image-frame:not([hidden]),
+  .scene-pictures:has(> :only-child)>figure{--art-height:min(56vh,480px)}
+  .character-column .hero-panel .portrait-frame{margin:5px;max-width:calc(100% - 10px)}
+}

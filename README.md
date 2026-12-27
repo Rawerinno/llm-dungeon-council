@@ -1,6 +1,8 @@
-# LLM Dungeon Council · v0.9.2
+# LLM Dungeon Council · v0.9.3
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
+
+**Native-aspect artwork (v0.9.3):** Image frames now follow the decoded artwork's aspect ratio (using saved dimensions immediately when available) instead of forcing a square image into a wide box. Scene, action, GM response, character portrait and history/branch illustrations scale to the available width and viewport height without stretching, cropping or dark side bars. Existing generated images are reused unchanged.
 
 **Click-to-roll (v0.9.2):** In interactive adventures, submit an action, then click the highlighted D20 when a check is required. The server waits without resolving the action, narrating the result or generating turn artwork until the click. The value comes from the same deterministic engine (campaign seed + turn); the animation and sound play on your click, not automatically. Rest, routine and other no-check actions proceed immediately. Cancel action restores the text without committing a turn; reloading the browser while the local server remains open preserves the pending roll. Closing the server discards uncommitted actions. Automated benchmarks retain automatic resolution and reproducibility. Human waiting time is logged separately from inference timing.
 
