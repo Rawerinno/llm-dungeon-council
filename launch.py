@@ -105,6 +105,26 @@ def maybe_start_ollama():
         print("Could not start Ollama. Install or start Ollama to run campaigns.", flush=True)
 
 
+def maybe_start_intel(directory):
+    """Start an explicitly installed companion only. Never download weights here."""
+    root=directory/"image-intel"
+    python=root/"venv"/"Scripts"/"python.exe"
+    script=root/"intel_image_server.py"
+    if os.name!="nt" or not all(p.is_file() for p in (python,script,root/"model-ready.txt",root/"model"/"model_index.json")):
+        return
+    from dungeon.art import status
+    if status("intel")["available"]:return
+    try:
+        log=root/"service.log"
+        with log.open("ab") as output:
+            subprocess.Popen([str(python),str(script)],cwd=str(root),stdin=subprocess.DEVNULL,
+                             stdout=output,stderr=subprocess.STDOUT,
+                             creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        print("Attempted to start installed Intel image service on port 7861. Log: "+str(log),flush=True)
+    except OSError:
+        print("Intel image service could not start. Run the Intel setup helper.",flush=True)
+
+
 def bind_server(manager, requested_port, token):
     handler = handler_for(manager, launch_token=token)
     try:
@@ -147,6 +167,8 @@ def launch(args):
         print("Keep this window open while playing; press Ctrl+C or close it to stop.", flush=True)
         if not args.no_ollama:
             threading.Thread(target=maybe_start_ollama, daemon=True).start()
+        if not args.no_image:
+            threading.Thread(target=maybe_start_intel,args=(directory,),daemon=True).start()
         threading.Thread(target=open_browser, args=(url, args.no_browser), daemon=True).start()
         try:
             server.serve_forever()
@@ -169,6 +191,7 @@ def main(argv=None):
     parser.add_argument("--data-dir", type=Path, default=default_data_dir())
     parser.add_argument("--no-browser", action="store_true", help="Do not launch a browser.")
     parser.add_argument("--no-ollama", action="store_true", help="Do not attempt to start Ollama.")
+    parser.add_argument("--no-image",action="store_true",help="Do not start the installed Intel image service.")
     args = parser.parse_args(argv)
     if not 0 <= args.port <= MAX_PORT:
         parser.error("Port must be from 0 to 65535; 0 chooses a free port.")

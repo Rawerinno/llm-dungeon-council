@@ -11,7 +11,7 @@
 <body>
   <main class="shell">
     <header class="masthead">
-      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p>Local RPG model laboratory <span class="version">v0.7.0</span></p></div></div>
+      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p>Local RPG model laboratory <span class="version">v0.8.0</span></p></div></div>
       <div class="connection"><p id="connection" role="status">Checking Ollama…</p><button id="refresh-status" class="quiet" type="button">Refresh</button></div>
     </header>
     <div class="layout">
@@ -49,20 +49,23 @@
             <select id="concurrency"><option value="1">1 · sequential (recommended)</option><option value="2">2 · parallel</option><option value="3">3 · parallel</option></select>
             <section class="illustration-settings">
               <div class="section-top"><h3>Illustrations</h3><span id="image-connection" class="image-connection" role="status">Checking…</span></div>
-              <label for="art-mode">Illustration mode</label><select id="art-mode"><option value="cinematic" selected>Cinematic · every narrated turn</option><option value="balanced">Balanced · major events</option><option value="performance">Performance · no automatic images</option></select>
-              <label class="art-toggle"><input id="refine-art" type="checkbox" checked><span>Refine opening visual descriptions with a local LLM</span></label>
-              <label for="art-quality">Image quality</label><select id="art-quality"><option value="fast">Fast · lower resource use</option><option value="balanced" selected>Balanced · higher resolution</option></select>
+              <label for="art-backend">Image engine</label><select id="art-backend"><option value="intel" selected>Intel OpenVINO · recommended for Iris Xe</option><option value="webui">Existing Stable Diffusion WebUI</option></select>
+              <label for="art-mode">Illustration mode</label><select id="art-mode"><option value="cinematic" selected>Cinematic · illustrated narration</option><option value="balanced">Balanced · major events</option><option value="performance">Performance · no automatic images</option></select>
+              <label for="art-quality">Image quality</label><select id="art-quality"><option value="ultra">Ultra Fast · 384² / 2 steps</option><option value="turbo" selected>Turbo · 512² / 4 steps</option><option value="cinematic">Cinematic · 640² / 8 steps</option></select>
+              <label for="art-scope">Auto-illustrate</label><select id="art-scope"><option value="focus" selected>Focused Game Master only</option><option value="all">All Game Masters</option></select>
+              <label class="art-toggle"><input id="background-art" type="checkbox" checked><span>Generate in background while playing</span></label>
+              <label class="art-toggle"><input id="reuse-art" type="checkbox" checked><span>Reuse a scene when nothing visual changes</span></label>
+              <label class="art-toggle"><input id="refine-art" type="checkbox"><span>Refine opening visual descriptions with a local LLM</span></label>
               <details id="image-setup" class="image-setup"><summary>Set up local image generator</summary>
-                <p>Dungeon Council needs a compatible Stable Diffusion WebUI running on this computer. The image model is not included in the executable.</p>
-                <ol><li>Install <a href="https://github.com/AUTOMATIC1111/stable-diffusion-webui#installation-and-running" target="_blank" rel="noopener noreferrer">WebUI and its prerequisites</a> for your hardware. Windows/NVIDIA users with Git and Python 3.10 can use the optional helper below.</li>
-                <li>Start WebUI with <code>--api --port 7860</code> (add these to the existing COMMANDLINE_ARGS in webui-user.bat). Keep it local; do not enable public access.</li>
-                <li>Install/select an image checkpoint. Leave WebUI running and check the connection.</li></ol>
-                <a class="setup-download" href="/Image-Setup.cmd" download>Download Windows setup helper</a>
-                <p class="muted">The helper asks before installing or starting WebUI. It may download several GB. No administrator access needed.</p>
+                <div id="intel-setup-guide"><p>For Intel Iris Xe, use the separate OpenVINO engine on port 7861. It downloads the Intel-converted LCM DreamShaper model once; Python 3.10 is required. No NVIDIA or CUDA needed.</p>
+                  <a class="setup-download" href="/Intel-Image-Setup.cmd" download>Download Intel setup / launcher</a>
+                  <p class="muted">Run the helper and leave its console open until ready. After the first installation, Dungeon Council attempts to launch the service automatically. If GPU compilation fails the service can use CPU.</p></div>
+                <div id="webui-setup-guide" hidden><p>Use an existing Stable Diffusion WebUI on port 7860 with <code>--api</code> and a checkpoint. Windows/NVIDIA users can use the legacy helper; for Intel use OpenVINO instead.</p>
+                  <a class="setup-download" href="/Image-Setup.cmd" download>Download legacy WebUI setup</a></div>
                 <button id="check-image" type="button" class="secondary wide">Check connection</button>
                 <p id="image-setup-status" class="status" role="status"></p>
               </details>
-              <p class="muted">Cinematic creates one image per valid response, per Game Master. Image jobs run sequentially after turns; no image is shown when the generator is offline. Up to 600 turn images per campaign.</p>
+              <p class="muted">Focus mode illustrates the selected Game Master (first if viewing all). Other branches can be illustrated manually. Background generation may affect model timing; benchmarks disable art.</p>
             </section>
             <button type="submit" class="primary wide" id="create">Begin adventure</button>
             <p id="create-status" class="status" role="status"></p>
@@ -104,6 +107,7 @@
               <div class="scene-overlay"><p class="eyebrow" id="campaign-mode"></p><h2 id="campaign-title"></h2></div>
             </div>
             <div class="scene-tools"><label class="art-mode-active-label" for="active-art-mode">Illustrations<select id="active-art-mode"><option value="cinematic">Cinematic</option><option value="balanced">Balanced</option><option value="performance">Performance</option></select></label><p id="art-caption" class="muted"></p><div class="scene-buttons"><button id="generate-art" class="secondary" type="button">Generate scene &amp; portrait</button><button id="stop-art" class="quiet" type="button" hidden>Stop after current image</button><button id="export" class="quiet" type="button">Export JSON</button></div></div>
+            <details class="scenario-details"><summary>Campaign image settings</summary><div class="pair"><div><label for="active-art-backend">Engine</label><select id="active-art-backend"><option value="intel">Intel OpenVINO</option><option value="webui">Stable Diffusion WebUI</option></select></div><div><label for="active-art-quality">Quality</label><select id="active-art-quality"></select></div></div><label for="active-art-scope">Auto-illustrate</label><select id="active-art-scope"><option value="focus">Focused Game Master</option><option value="all">All Game Masters</option></select><label class="art-toggle"><input id="active-art-background" type="checkbox">Background generation</label><label class="art-toggle"><input id="active-art-reuse" type="checkbox">Reuse unchanged scenes</label><button id="save-art-settings" type="button" class="secondary">Apply image settings</button></details>
             <p id="art-status" class="status" role="status"></p><progress id="art-job-progress" class="art-job-progress" max="2" value="0" aria-label="Illustrations completed" hidden></progress>
             <div class="hero-panel"><img id="portrait-art" hidden alt="Player character illustration"><div class="hero-info"><p class="eyebrow">Player character</p><h3 id="hero-name"></h3><p id="hero-class" class="muted"></p><p id="hero-appearance" class="muted"></p><div id="hero-attributes" class="hero-attributes"></div></div></div>
             <details class="scenario-details"><summary>Scenario prompt</summary><p id="campaign-scenario" class="scenario"></p></details>

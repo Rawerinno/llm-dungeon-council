@@ -7,11 +7,14 @@ import hashlib
 import json
 import struct
 import threading
+import time
 import uuid
 import urllib.request
 from . import engine, ollama, world
 
 BASE = "http://127.0.0.1:7860"
+INTEL_BASE = "http://127.0.0.1:7861"
+INTEL_PROFILES = {"ultra": (384,2), "turbo": (512,4), "cinematic": (640,8)}
 MAX_IMAGE = 8 * 1024 * 1024
 MAX_REPLY = 12 * 1024 * 1024
 MAX_EVENT_IMAGES = 600
@@ -22,19 +25,31 @@ READY = {"available": True, "ready": True, "models": 1, "message": "Local image 
 
 def settings(payload):
     value = payload.get("illustrations", {})
-    if not isinstance(value, dict) or set(value) - {"auto_start", "auto_events", "refine", "quality", "mode"}:
+    if not isinstance(value, dict) or set(value) - {"auto_start", "auto_events", "refine", "quality", "mode", "backend", "scope", "background", "reuse"}:
         raise ValueError("Invalid illustration settings.")
-    result = {"auto_start": False, "auto_events": False, "refine": False, "quality": "balanced", **value}
+    result = {"auto_start": False, "auto_events": False, "refine": False, "quality": "balanced", "backend":"webui", "scope":"all", "background":False, "reuse":False, **value}
     mode=value.get("mode")
     if mode is not None:
         if mode not in ("cinematic","balanced","performance"):raise ValueError("Invalid illustration mode.")
         result.update(auto_start=mode!="performance",auto_events=mode!="performance")
-    if any(type(result[key]) is not bool for key in ("auto_start", "auto_events", "refine")) or result["quality"] not in ("fast", "balanced"):
+    backend=result["backend"]
+    if backend not in ("intel","webui") or result["scope"] not in ("focus","all"):
+        raise ValueError("Invalid image backend or scope.")
+    if any(type(result[key]) is not bool for key in ("auto_start", "auto_events", "refine", "background", "reuse")) or result["quality"] not in (INTEL_PROFILES if backend=="intel" else ("fast","balanced")):
         raise ValueError("Invalid illustration settings.")
     return result
 
-def status():
+def status(backend="webui"):
     """Probe only the local API; no downloads, secrets, or model load."""
+    if backend=="intel":
+        try:
+            with OPENER.open(INTEL_BASE+"/health",timeout=2) as response:
+                x=engine.strict_loads(response.read(8192))
+            if x.get("app")!="dungeon-openvino" or x.get("ready") is not True:raise ValueError("Wrong service")
+            return {"available":True,"ready":True,"backend":"intel","models":1,"device":x.get("device","Unknown"),
+                    "model":x.get("model"),"loaded":x.get("loaded",False),"message":"OpenVINO ready · "+str(x.get("device","Unknown"))}
+        except (OSError,ValueError,TypeError,AttributeError,RecursionError):
+            return {"available":False,"ready":False,"backend":"intel","models":0,"message":"Intel image API not detected on port 7861. Run the Intel setup helper."}
     req = urllib.request.Request(BASE + "/sdapi/v1/sd-models")
     try:
         with OPENER.open(req, timeout=2) as response:
@@ -100,6 +115,9 @@ def parameters(campaign, kind):
         raise ValueError("Unknown illustration type.")
     fast = campaign.get("illustrations", {}).get("quality") == "fast"
     width, height = ((768, 432) if kind == "world" else (384, 576)) if fast else ((1024, 576) if kind == "world" else (512, 768))
+    if campaign.get("illustrations",{}).get("backend")=="intel":
+        size,steps=INTEL_PROFILES[campaign["illustrations"]["quality"]];width=height=size
+    else:steps=14 if fast else 20
     event = campaign.get("_illustrated_event")
     seed = campaign["seed"] + (1 if kind == "portrait" else 0)
     if event:
@@ -110,13 +128,15 @@ def parameters(campaign, kind):
     if refinement and not event:prompt+=" Supplemental visual direction: "+refinement
     return {"prompt": prompt,
             "negative_prompt": "text, watermark, logo, graphic gore, explicit content",
-            "width": width, "height": height, "steps": 14 if fast else 20, "cfg_scale": 7,
-            "seed": seed, "batch_size": 1, "n_iter": 1, "send_images": True, "save_images": False}
+            "width": width, "height": height, "steps": steps, "cfg_scale": 8 if campaign.get("illustrations",{}).get("backend")=="intel" else 7,
+            "seed": seed % (2**31 - 1), "batch_size": 1, "n_iter": 1, "send_images": True, "save_images": False}
 
 def generate(campaign, kind):
-    req = urllib.request.Request(BASE + "/sdapi/v1/txt2img", json.dumps(parameters(campaign, kind)).encode(),
+    backend=campaign.get("illustrations",{}).get("backend","webui")
+    endpoint=INTEL_BASE+"/generate" if backend=="intel" else BASE+"/sdapi/v1/txt2img"
+    req = urllib.request.Request(endpoint, json.dumps(parameters(campaign, kind)).encode(),
                                  {"Content-Type": "application/json"})
-    with OPENER.open(req, timeout=600) as response:
+    with OPENER.open(req, timeout=1200) as response:
         raw = response.read(MAX_REPLY + 1)
     if len(raw) > MAX_REPLY:
         raise ValueError("Image service response exceeded its limit.")
@@ -150,10 +170,15 @@ class ArtManager:
         self.manager = manager
         self.generator = generator
         self.probe = probe or (status if generator is generate else lambda: READY.copy())
+        self._probe_accepts_backend = probe is None and generator is generate
+        self.queued = None
         self.refiner = refiner
         self.root = manager.store.path.parent / "art"
         self.errors = {}
         self.manager.on_turn_saved = self.after_turn_locked
+
+    def check(self,backend="webui"):
+        return self.probe(backend) if self._probe_accepts_backend else self.probe()
 
     def manifest(self, ident):
         path = self.root / ident / "current.json"
@@ -179,9 +204,11 @@ class ArtManager:
             own = dict(pending) if pending and pending["campaign"] == ident else None
             error = self.errors.get(ident)
             busy = bool(self.manager.pending or pending or self.manager.batch_owner or self.manager.memory_pending)
+            blocking = bool(self.manager.pending or self.manager.batch_owner or self.manager.memory_pending or
+                            (pending and (pending["campaign"]!=ident or not pending.get("background") or pending["phase"]=="refining")))
         manifest = self.manifest(ident)
         return {"source": "local-generated" if manifest else "none", "manifest": manifest,
-                "pending": own, "busy": busy, "error": error, "events": self.events(ident), "event_limit": MAX_EVENT_IMAGES}
+                "pending": own, "busy": busy, "blocking":blocking, "error": error, "events": self.events(ident), "event_limit": MAX_EVENT_IMAGES}
 
     def image(self, ident, kind):
         if kind not in ("world", "portrait"):
@@ -222,7 +249,8 @@ class ArtManager:
         ident = campaign["id"]
         self.errors.pop(ident, None)
         self.manager.art_pending = {"campaign": ident, "phase": "checking", "completed": 0,
-                                    "total": len(tasks) if tasks is not None else 2, "stop": False}
+                                    "total": len(tasks) if tasks is not None else 2, "stop": False,
+                                    "background":bool(campaign.get("illustrations",{}).get("background")) and not (tasks is None and campaign.get("illustrations",{}).get("refine"))}
         threading.Thread(target=self._run, args=(campaign, tasks), daemon=True).start()
 
     def stop(self, ident):
@@ -231,6 +259,7 @@ class ArtManager:
             if not pending or pending["campaign"] != ident:
                 raise ValueError("No illustration job is running for this campaign.")
             pending["stop"] = True
+            self.queued=None
 
     def _stopped(self):
         with self.manager.lock:
@@ -271,33 +300,52 @@ class ArtManager:
                 raise ValueError("Event already illustrated or campaign illustration limit reached.")
             self._schedule_locked(campaign, tasks)
 
-    def after_turn_locked(self, campaign):
-        if not campaign.get("illustrations", {}).get("auto_events"):
+    def after_turn_locked(self, campaign, focus=None):
+        config=campaign.get("illustrations",{})
+        if not config.get("auto_events"):
             return
         tasks = []
-        for model in campaign["models"]:
+        models=campaign["models"]
+        if config.get("scope")=="focus":
+            models=[focus if focus in models else models[0]]
+        for model in models:
             try:
-                tasks.append(self._task(campaign, model, campaign["turn"]))
+                task=self._task(campaign,model,campaign["turn"])
+                row=campaign["branches"][model]["history"][-1]
+                # Reuse the current location illustration only for non-visual,
+                # ordinary actions, never for travel, combat or accepted events.
+                if config.get("reuse") and not row.get("accepted_event") and row["action"]["kind"] in ("rest","talk","investigate") and not row["state"].get("encounter"):
+                    prior=[r for r in self.events(campaign["id"]) if r["model"]==model]
+                    same=(prior and prior[-1]["location"]==task["location"]) or (not prior and self.manifest(campaign["id"]) and task["location"]==campaign["starting_world"]["places"][0])
+                    if same:continue
+                tasks.append(task)
             except ValueError:
                 continue
         tasks = self._available_tasks(campaign, tasks)
-        if tasks:
-            self._schedule_locked(campaign, tasks)
+        if not tasks:return
+        pending=self.manager.art_pending
+        if pending:
+            if pending["campaign"]==campaign["id"] and not pending["stop"] and pending.get("background"):
+                # One latest batch, not an unbounded queue. Older pending scenes
+                # can still be explicitly requested from history.
+                self.queued=(campaign,tasks)
+            return
+        self._schedule_locked(campaign, tasks)
 
-    def _save_pair(self, campaign, scene, portrait, refined):
+    def _save_pair(self, campaign, scene, portrait, refined, world_seconds, portrait_seconds):
         folder = self.root / campaign["id"]
         generation = uuid.uuid4().hex
         output = folder / generation
         output.mkdir(parents=True, exist_ok=False)
         (output / "world.png").write_bytes(scene)
         (output / "portrait.png").write_bytes(portrait)
-        manifest = {"generation": generation, "provider": "local-sd-webui", "world_seed": parameters(campaign, "world")["seed"],
+        manifest = {"generation": generation, "provider": "local-openvino" if campaign.get("illustrations",{}).get("backend")=="intel" else "local-sd-webui", "world_seed": parameters(campaign, "world")["seed"],
                     "portrait_seed": parameters(campaign, "portrait")["seed"], "world_size": list(struct.unpack(">II", scene[16:24])),
                     "portrait_size": list(struct.unpack(">II", portrait[16:24])), "quality": campaign.get("illustrations", {}).get("quality", "balanced"),
-                    "prompt_source": refined, "prompts": {k: parameters(campaign,k)["prompt"] for k in ("world","portrait")}}
+                    "generation_seconds":{"world":world_seconds,"portrait":portrait_seconds}, "prompt_source": refined, "prompts": {k: parameters(campaign,k)["prompt"] for k in ("world","portrait")}}
         write_json(folder / "current.json", manifest)
 
-    def _save_event(self, campaign, task, data, kind):
+    def _save_event(self, campaign, task, data, kind, seconds):
         folder = self.root / campaign["id"]
         directory = folder / "events"
         directory.mkdir(parents=True, exist_ok=True)
@@ -306,14 +354,15 @@ class ArtManager:
         tmp.write_bytes(data)
         tmp.replace(path)
         rows = self.events(campaign["id"])
-        rows.append({**task, "image_kind": kind, "seed": parameters(campaign, kind)["seed"],
+        rows.append({**task, "image_kind": kind, "generation_seconds":seconds, "backend":campaign.get("illustrations",{}).get("backend","webui"),"quality":campaign.get("illustrations",{}).get("quality","balanced"), "seed": parameters(campaign, kind)["seed"],
                      "prompt": parameters(campaign, kind)["prompt"], "size": list(struct.unpack(">II", data[16:24]))})
         write_json(folder / "events.json", rows)
 
     def _run(self, campaign, tasks):
         ident = campaign["id"]
+        succeeded=False
         try:
-            probe = self.probe()
+            probe = self.check(campaign.get("illustrations",{}).get("backend","webui"))
             if not probe["ready"]:
                 with self.manager.lock:
                     self.errors[ident] = probe["message"]
@@ -333,13 +382,17 @@ class ArtManager:
                 if self._stopped():
                     return
                 self._phase("world", 0)
+                started=time.perf_counter()
                 scene = validate_png(self.generator(campaign, "world"))
+                world_seconds=round(time.perf_counter()-started,3)
                 if self._stopped():
                     return
                 self._phase("portrait", 1)
+                started=time.perf_counter()
                 portrait = validate_png(self.generator(campaign, "portrait"))
+                portrait_seconds=round(time.perf_counter()-started,3)
                 if not self._stopped():
-                    self._save_pair(campaign, scene, portrait, refined)
+                    self._save_pair(campaign, scene, portrait, refined, world_seconds, portrait_seconds)
             else:
                 for i, task in enumerate(tasks):
                     if self._stopped():
@@ -347,12 +400,15 @@ class ArtManager:
                     self._phase("event", i)
                     source = {**campaign, "_illustrated_event": task}
                     kind = "portrait" if task["kind"] == "npc" and not task.get("cinematic") else "world"
+                    started=time.perf_counter()
                     data = validate_png(self.generator(source, kind))
+                    seconds=round(time.perf_counter()-started,3)
                     if not self._stopped():
-                        self._save_event(source, task, data, kind)
+                        self._save_event(source, task, data, kind, seconds)
+            succeeded=True
         except OSError:
             with self.manager.lock:
-                self.errors[ident] = "Local image service unavailable or generation failed. Start WebUI with --api on port 7860, then retry."
+                self.errors[ident] = "Local image service unavailable or generation failed. Check the selected image engine and its console."
         except (ValueError, KeyError, TypeError, RecursionError):
             with self.manager.lock:
                 self.errors[ident] = "The local image service returned an invalid image. Check its settings and use PNG output."
@@ -363,4 +419,10 @@ class ArtManager:
             with self.manager.lock:
                 if self.manager.art_pending["stop"]:
                     self.errors[ident] = "Illustration job stopped. Previously saved artwork was preserved."
+                stopped=self.manager.art_pending["stop"]
                 self.manager.art_pending = None
+                queued,self.queued=self.queued,None
+                if succeeded and not stopped and queued:
+                    c,t=queued
+                    t=self._available_tasks(c,t)
+                    if t:self._schedule_locked(c,t)

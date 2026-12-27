@@ -141,8 +141,10 @@ class Manager:
         with self.lock:
             if self.batch_owner and self.batch_owner != batch_id:
                 raise ValueError("A benchmark is running. Pause it before taking a manual turn.")
-            if self.pending or self.art_pending or self.memory_pending:
-                raise ValueError("A shared turn or image job is already running. Wait for it to finish.")
+            art=self.art_pending
+            overlap=art and art.get("background") and art["campaign"]==ident and art["phase"]!="refining" and batch_id is None
+            if self.pending or (art and not overlap) or self.memory_pending:
+                raise ValueError("A shared turn or blocking image job is already running. Wait for it to finish.")
             campaign = self.store.get(ident)
             if campaign is None:
                 raise LookupError("Campaign not found.")
@@ -156,7 +158,9 @@ class Manager:
             if all(b["state"]["status"] != "active" for b in campaign["branches"].values()):
                 raise ValueError("All branches have ended. Create a new campaign.")
             self.last_errors.pop(ident, None)
-            self.pending = {"campaign": ident, "turn": campaign["turn"] + 1, "total": len(campaign["models"]), "completed": []}
+            focus=payload.get("art_model")
+            if focus not in campaign["models"]:focus=None
+            self.pending = {"campaign": ident, "art_model":focus, "turn": campaign["turn"] + 1, "total": len(campaign["models"]), "completed": []}
             pending = copy.deepcopy(self.pending)
             threading.Thread(target=self._run, args=(campaign, action), daemon=True).start()
         return pending
@@ -183,7 +187,7 @@ class Manager:
             with self.lock:
                 if self.on_turn_saved:
                     try:
-                        self.on_turn_saved(campaign)
+                        self.on_turn_saved(campaign,self.pending.get("art_model"))
                     except Exception:
                         pass  # Art is optional; the committed turn remains authoritative.
         except Exception:

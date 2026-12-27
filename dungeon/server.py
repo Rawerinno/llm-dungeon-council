@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"),
           "/Image-Setup.cmd": ("Image-Setup.cmd", "application/octet-stream"),
+          "/Intel-Image-Setup.cmd": ("Intel-Image-Setup.cmd", "application/octet-stream"),
           "/style.css": ("style.css", "text/css; charset=utf-8")}
 CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn)?$")
 ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|stop|settings))?$")
@@ -111,7 +112,9 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                     if match.group(2)=="report.csv":return self.respond(200,bench.csv(b),"text/csv; charset=utf-8")
                     return self.respond(200,b)
             if path == "/api/art/status":
-                return self.respond(200, art.probe())
+                backend=parse_qs(urlsplit(self.path).query).get("backend",["webui"])[0]
+                if backend not in ("intel","webui"):return self.error(400,"Unknown image engine.")
+                return self.respond(200, art.check(backend))
             if match := EVENT_ART.fullmatch(path):
                 data = art.event_image(match.group(1), int(match.group(2)), int(match.group(3)))
                 if data is not None:
@@ -167,7 +170,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                         return self.respond(202,{"status":"accepted"})
                 if path == "/api/campaigns":
                     payload=live_payload(self.read_body())
-                    if not allow_fixtures and "illustrations" not in payload:payload["illustrations"]={"mode":"cinematic","quality":"balanced","refine":True}
+                    if not allow_fixtures and "illustrations" not in payload:payload["illustrations"]={"mode":"cinematic","backend":"intel","quality":"turbo","scope":"focus","background":True,"reuse":True,"refine":False}
                     campaign = manager.create(payload)
                     if campaign["illustrations"]["auto_start"]:
                         art.start(campaign["id"], automatic=True)
