@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+data/
+test-artifacts/
+node_modules/
+package-lock.json
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
