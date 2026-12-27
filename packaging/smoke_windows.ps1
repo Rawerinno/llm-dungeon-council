@@ -5,6 +5,7 @@ $work = Join-Path ([System.IO.Path]::GetTempPath()) ("dungeon-launcher-" + [Guid
 New-Item -ItemType Directory -Path $work | Out-Null
 $infoPath = Join-Path $work 'launcher.json'
 $arguments = @('--no-browser', '--no-ollama', '--port', '0', '--data-dir', ('"' + $work + '"'))
+ $ollama = Start-Process -FilePath python -ArgumentList @("tests/mock_ollama.py") -PassThru
 $proc = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru
 try {
     $deadline = (Get-Date).AddSeconds(90)
@@ -27,10 +28,13 @@ try {
         $assetResponse = Invoke-WebRequest "$origin/$asset" -UseBasicParsing -TimeoutSec 5
         if ($assetResponse.StatusCode -ne 200 -or $assetResponse.Content.Length -lt 100) { throw "Missing $asset" }
     }
-    $payload = @{ title='Windows package smoke'; scenario='A remote village.'; location='Gate'; models=@('llama3.2:3b','qwen3:4b'); mode='demo'; seed=42; concurrency=1 } | ConvertTo-Json
+    for ($i=0; $i -lt 50; $i++) {
+        try { $null = Invoke-RestMethod 'http://127.0.0.1:11434/api/version' -TimeoutSec 1; break } catch { Start-Sleep -Milliseconds 200 }
+    }
+    $payload = @{ title='Windows package smoke'; scenario='A remote village.'; location='Gate'; models=@('llama3.2:3b','qwen3:4b'); mode='live'; seed=42; concurrency=1; illustrations=@{mode='performance'} } | ConvertTo-Json -Depth 5
     $created = Invoke-RestMethod "$origin/api/campaigns" -Method Post -ContentType 'application/json' -Body $payload
     $id = $created.campaign.id
-    if ($created.campaign.rules -ne "lantern-rules-v3" -or $created.campaign.character.name -ne "Rowan") { throw "Missing v3 campaign character." }
+    if ($created.campaign.rules -ne "lantern-rules-v4" -or $created.campaign.character.name -ne "Rowan") { throw "Missing v4 campaign character." }
     $suites = Invoke-RestMethod "$origin/api/benchmark-suites" -TimeoutSec 5
     if ($suites.suites.full.Count -ne 6) { throw "Missing benchmark scenarios." }
     $imageStatus = Invoke-RestMethod "$origin/api/art/status" -TimeoutSec 5
@@ -43,7 +47,7 @@ try {
         if ($turn.campaign.turn -eq 1 -and $null -eq $turn.pending) { break }
         Start-Sleep -Milliseconds 200
     }
-    if ($turn.campaign.turn -ne 1 -or $turn.metrics.Count -ne 2) { throw 'Demo campaign did not complete.' }
+    if ($turn.campaign.turn -ne 1 -or $turn.metrics.Count -ne 2) { throw 'Live fixture campaign did not complete.' }
     if (-not (Test-Path (Join-Path $work 'campaigns.sqlite3'))) { throw 'Campaign database was not persisted.' }
     $again = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru
     if ($again.ExitCode -ne 0) { throw 'Second launch could not reuse existing instance.' }
@@ -52,6 +56,7 @@ try {
     Write-Host "Packaged executable smoke test passed."
 }
 finally {
+    if (-not $ollama.HasExited) { Stop-Process -Id $ollama.Id -Force }
     if (-not $proc.HasExited) {
         taskkill /PID $proc.Id /T /F | Out-Null
     }

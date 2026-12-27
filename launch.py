@@ -94,7 +94,7 @@ def maybe_start_ollama():
         if candidate.is_file():
             exe = str(candidate)
     if not exe:
-        print("Ollama not found. Demo mode still works.", flush=True)
+        print("Ollama not found. Install or start Ollama to run campaigns.", flush=True)
         return
     try:
         options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {"start_new_session": True}
@@ -102,7 +102,7 @@ def maybe_start_ollama():
                          stderr=subprocess.DEVNULL, **options)
         print("Attempted to start local Ollama. Refresh model status if needed.", flush=True)
     except OSError:
-        print("Could not start Ollama. Demo mode still works.", flush=True)
+        print("Could not start Ollama. Install or start Ollama to run campaigns.", flush=True)
 
 
 def bind_server(manager, requested_port, token):

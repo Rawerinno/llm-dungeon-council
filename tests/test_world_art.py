@@ -103,7 +103,7 @@ class AutomaticIllustrationTests(unittest.TestCase):
         def generator(c,kind):
             calls.append((kind,parameters(c,kind)["prompt"]))
             return PNG
-        server=ThreadingHTTPServer(("127.0.0.1",0),handler_for(self.manager,status=fake_env,art_generator=generator))
+        server=ThreadingHTTPServer(("127.0.0.1",0),handler_for(self.manager,status=fake_env,art_generator=generator,allow_fixtures=True))
         threading.Thread(target=server.serve_forever,daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)

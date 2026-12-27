@@ -59,4 +59,4 @@ jobs:
             echo "Release $tag already exists; not overwriting its assets."
             exit 0
           fi
-          gh release create "$tag" release/LLM-Dungeon-Council.exe release/LLM-Dungeon-Council.exe.sha256 --target "$GITHUB_SHA" --title "LLM Dungeon Council $tag (Windows x64)" --notes "Standalone Windows launcher with bundled Python. Double-click to start the local server and open the browser. Demo needs no Ollama; Live mode uses your installed local models. Unsigned research prototype. Campaigns persist in your local app data."
+          gh release create "$tag" release/LLM-Dungeon-Council.exe release/LLM-Dungeon-Council.exe.sha256 --target "$GITHUB_SHA" --title "LLM Dungeon Council $tag (Windows x64)" --notes "Standalone Windows launcher with bundled Python. Double-click to start the local server and open the browser. Live-only campaigns use your installed local Ollama models. Cinematic images require a local Stable Diffusion-compatible API. Unsigned research prototype. Campaigns persist in your local app data."
