@@ -11,7 +11,7 @@
 <body>
   <main class="shell">
     <header class="masthead">
-      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p><span class="version">v0.9.0</span></p></div></div>
+      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p><span class="version">v0.9.1</span></p></div></div>
       <div class="connection"><p id="connection" role="status">Checking Ollama…</p><button id="refresh-status" class="quiet" type="button" aria-label="Refresh model connection">Refresh</button></div>
     </header>
     <div class="layout">
@@ -21,7 +21,7 @@
           <button type="button" id="nav-play" class="nav-button" disabled><span class="nav-symbol" aria-hidden="true">◇</span>Adventure</button>
           <button type="button" id="nav-research" class="nav-button"><span class="nav-symbol" aria-hidden="true">▥</span>Research</button>
         </nav>
-        <section class="panel saved-panel"><div class="section-top"><h2>Saved campaigns</h2><button class="quiet" id="refresh-campaigns" type="button" aria-label="Refresh saved campaigns">↻</button></div><div id="campaigns" class="campaign-list"><p class="muted">No campaigns yet.</p></div></section>
+        <section class="panel saved-panel"><div class="section-top"><h2>Saved campaigns</h2><button class="quiet" id="refresh-campaigns" type="button" aria-label="Refresh saved campaigns">↻</button></div><div id="campaigns" class="campaign-list"><p class="muted">No campaigns yet.</p></div><p id="campaign-list-status" class="status" role="status" hidden></p></section>
         <details class="rules help-rules"><summary>Game rules</summary>
           <p>Start with 12 HP and 3 supplies. Each model gets the same seeded d20 roll.</p>
           <dl><dt>Investigate / Talk</dt><dd>Discover clues.</dd><dt>Travel</dt><dd>Discover locations.</dd><dt>Challenge</dt><dd>Win items; failure costs HP.</dd><dt>Rest</dt><dd>Spend supplies to regain HP.</dd></dl>
@@ -108,10 +108,14 @@
             </section>
           </div>
           <form id="action-form" class="panel action-form">
-            <h2>What do you do next?</h2>
+            <div class="section-top action-heading"><h2>What do you do next?</h2><button id="dice-sound" class="quiet dice-sound" type="button" aria-pressed="true" aria-label="Dice sound enabled">Sound on</button></div>
             <label class="sr-only" for="action-text">Your action</label><textarea id="action-text" maxlength="600" rows="2" placeholder="Describe what you do…" required></textarea>
             <details id="manual-action-controls" class="scenario-details"><summary>Advanced controls</summary><label for="action-kind">Action type</label><select id="action-kind"><option value="auto" selected>Automatic</option><option value="investigate">Investigate</option><option value="talk">Talk</option><option value="travel">Travel</option><option value="challenge">Challenge</option><option value="rest">Rest</option><option value="fight">Fight</option><option value="guard">Guard</option><option value="flee">Flee</option><option value="heal">Use healing draught</option><option value="buy">Buy equipment / supplies</option><option value="sell">Sell equipment</option><option value="equip">Equip item</option><option value="routine">Routine (no roll)</option></select><div id="trade-fields" hidden><label for="trade-item">Item</label><select id="trade-item"></select><p class="muted" id="trade-info"></p></div></details><div class="section-top"><p id="turn-status" class="status" role="status"></p><button id="send" class="primary" type="submit">Submit action <span aria-hidden="true">→</span></button></div>
           </form>
+          <section id="dice-result" class="dice-result" hidden aria-label="Latest dice roll">
+            <div class="dice-stage" aria-hidden="true"><div id="dice-poly" class="dice-poly"><span class="dice-facet facet-top"></span><span class="dice-facet facet-left"></span><span class="dice-facet facet-right"></span><span class="dice-facet facet-bottom"></span><strong id="dice-face" class="dice-face"></strong></div></div>
+            <div class="dice-readout"><span class="dice-label">D20 · <span id="dice-turn"></span></span><strong id="dice-outcome"></strong><span id="dice-math" class="muted"></span><span id="dice-announce" class="sr-only" role="status"></span></div>
+          </section>
           <div class="section-top branch-heading"><h2 id="story-heading">Story</h2><select id="branch-focus" aria-label="Game Master view"><option value="">All Game Masters</option></select><button class="quiet" id="toggle-history" type="button" aria-pressed="false">History</button></div>
           <div id="branches" class="branch-grid" aria-live="polite"></div>
         </section>
@@ -161,5 +165,12 @@
     </div>
     <footer>Local inference · Campaigns saved on this device</footer>
   </main>
+  <dialog id="delete-campaign-dialog" class="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <h2 id="delete-title">Delete campaign?</h2>
+    <p id="delete-campaign-name" class="delete-name"></p>
+    <p id="delete-description">The story, ratings and generated images will be permanently removed from this computer.</p>
+    <p id="delete-error" class="status" role="status" hidden></p>
+    <div class="dialog-actions"><button type="button" class="secondary" id="cancel-delete" autofocus>Cancel</button><button type="button" class="danger" id="confirm-delete">Delete campaign</button></div>
+  </dialog>
 </body>
 </html>

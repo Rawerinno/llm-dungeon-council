@@ -1,6 +1,8 @@
-# LLM Dungeon Council · v0.9.0
+# LLM Dungeon Council · v0.9.1
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
+
+**Campaign management and dice feedback (v0.9.1):** Click × next to an unwanted saved standalone campaign and confirm permanent deletion. Its story, ratings, memory checks, and generated artwork are removed locally; other campaigns and benchmark results are protected. Wait for active model or image jobs before deleting. Existing JSON/CSV exports are not removed. The latest actual engine d20 roll has a short tumbling animation, result, modifier and difficulty, with an original procedural dice-rattle sound from the browser's Web Audio API. Sound can be muted (remembered locally); reduced-motion preferences skip the animation. No animation or sound replays on loading a saved campaign, and routine actions without a roll do not show a dice result.
 
 **Free-form actions (v0.9.0):** Type any action in a single-player live adventure. The selected model makes a separate structured intent classification; original deterministic game rules decide outcomes, with no dice for harmless routine actions. Invalid classifications do not commit a turn. Advanced controls allow explicit action types. New campaigns default to short, plain-English narration (2–3 short sentences, up to 45 displayed words) and brief optional suggestions (up to 6 displayed words). Detailed mode and full archived responses remain available. Existing campaign and benchmark settings are preserved.
 
