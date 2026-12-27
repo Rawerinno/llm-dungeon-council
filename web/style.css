@@ -505,3 +505,9 @@ body[data-view="play"] .help-rules{background:rgba(13,20,19,.87);border:1px soli
 @media(prefers-reduced-motion:reduce){
  .world-backdrop,#active .scene-thumbnail{transition:none}
 }
+
+/* Darken interactive controls without moving their layout. */
+button{transition:background .15s,transform .15s,filter .15s}
+button:enabled:hover{filter:brightness(.85)}
+.primary:enabled:hover,#send:enabled:hover{background:var(--accent)}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
