@@ -1,6 +1,8 @@
-# LLM Dungeon Council · v0.9.5
+# LLM Dungeon Council · v0.9.6
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
+
+**Illustrated continuity (v0.9.6):** Visual prompts now use compact canonical hero appearance, explicitly named NPC or encounter descriptions, and historical branch location/time anchors. Old turns are illustrated with their own saved state rather than present-day state; no extra inference or image downloads. This is text conditioning, not identity-locked image-to-image generation, so visual details can still vary. Inline previous/next controls and Follow latest make browsing the filmstrip easier. The story is placed before your next action, with detailed image monitoring below gameplay.
 
 **Immersive storyboard (v0.9.5):** Adaptive Game Masters now plan up to six images, favouring 1–2 for quiet moments, 3–4 for exploration and encounters, and 4–6 for complex dramatic scenes. An explicit empty plan is still valid when nothing new is visible. The large in-panel artwork follows completed shots as they arrive; select a filmstrip thumbnail to keep your chosen shot displayed. All images are saved and accessible in turn history. No fullscreen dialogs or stock images. Existing adaptive campaigns receive the richer planning automatically; narration remains concise. More images may increase local generation time.
 

@@ -11,7 +11,7 @@
 <body>
   <main class="shell">
     <header class="masthead">
-      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p><span class="version">v0.9.5</span></p></div></div>
+      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p><span class="version">v0.9.6</span></p></div></div>
       <div class="connection"><p id="connection" role="status">Checking Ollama…</p><button id="refresh-status" class="quiet" type="button" aria-label="Refresh model connection">Refresh</button></div>
     </header>
     <div class="layout">
@@ -86,9 +86,14 @@
               <div id="cinematic-gallery" class="cinematic-gallery" hidden>
                 <figure id="cinematic-main-frame" class="scene-image-frame" hidden>
                   <img id="cinematic-main" alt="Current illustrated moment" hidden>
-                  <figcaption id="cinematic-main-caption"></figcaption>
+                  <figcaption class="cinematic-controls">
+                    <button id="scene-prev" type="button" class="scene-nav" aria-label="Previous illustration" title="Previous illustration">‹</button>
+                    <span id="cinematic-main-caption" aria-live="polite"></span>
+                    <button id="scene-next" type="button" class="scene-nav" aria-label="Next illustration" title="Next illustration">›</button>
+                  </figcaption>
                 </figure>
                 <div id="cinematic-strip" class="cinematic-strip" role="group" aria-label="Choose a scene" hidden></div>
+                <button id="scene-follow" type="button" class="quiet scene-follow" hidden>Follow latest</button>
               </div>
             </div>
             <div class="scene-tools"><p id="art-caption" class="muted"></p><div class="scene-buttons"><button id="generate-art" class="secondary" type="button">Generate artwork</button><button id="stop-art" class="quiet" type="button" hidden>Stop after image</button><button id="export" class="quiet" type="button">Export</button></div></div>
@@ -101,6 +106,18 @@
               </aside>
             </div>
             <p id="art-status" class="status" role="status"></p><progress id="art-job-progress" class="art-job-progress" max="2" value="0" aria-label="Illustrations completed" hidden></progress>
+          </div>
+          <div class="section-top branch-heading"><h2 id="story-heading">Story</h2><select id="branch-focus" aria-label="Game Master view"><option value="">All Game Masters</option></select><button class="quiet" id="toggle-history" type="button" aria-pressed="false">History</button></div>
+          <div id="branches" class="branch-grid" aria-live="polite"></div>
+          <form id="action-form" class="panel action-form">
+            <div class="section-top action-heading"><h2>What do you do next?</h2><button id="dice-sound" class="quiet dice-sound" type="button" aria-pressed="true" aria-label="Dice sound enabled">Sound on</button></div>
+            <label class="sr-only" for="action-text">Your action</label><textarea id="action-text" maxlength="600" rows="2" placeholder="Describe what you do…" required></textarea>
+            <details id="manual-action-controls" class="scenario-details"><summary>Advanced controls</summary><label for="action-kind">Action type</label><select id="action-kind"><option value="auto" selected>Automatic</option><option value="investigate">Investigate</option><option value="talk">Talk</option><option value="travel">Travel</option><option value="challenge">Challenge</option><option value="rest">Rest</option><option value="fight">Fight</option><option value="guard">Guard</option><option value="flee">Flee</option><option value="heal">Use healing draught</option><option value="buy">Buy equipment / supplies</option><option value="sell">Sell equipment</option><option value="equip">Equip item</option><option value="routine">Routine (no roll)</option></select><div id="trade-fields" hidden><label for="trade-item">Item</label><select id="trade-item"></select><p class="muted" id="trade-info"></p></div></details><div class="section-top"><p id="turn-status" class="status" role="status"></p><button id="send" class="primary" type="submit">Submit action <span aria-hidden="true">→</span></button></div>
+          </form>
+          <section id="dice-result" class="dice-result" hidden aria-label="Dice roll">
+            <button id="dice-roll" type="button" class="dice-stage" aria-label="Roll D20" disabled><div id="dice-poly" aria-hidden="true" class="dice-poly"><span class="dice-facet facet-top"></span><span class="dice-facet facet-left"></span><span class="dice-facet facet-right"></span><span class="dice-facet facet-bottom"></span><strong id="dice-face" class="dice-face"></strong></div></button>
+            <div class="dice-readout"><span class="dice-label">D20 · <span id="dice-turn"></span></span><strong id="dice-outcome"></strong><span id="dice-math" class="muted"></span><span id="dice-announce" class="sr-only" role="status"></span></div><button id="cancel-roll" class="quiet" type="button" hidden>Cancel action</button>
+          </section>
             <section id="art-monitor" class="art-monitor" aria-label="Live image generation" hidden>
               <div class="art-monitor-head"><div><h3 id="art-monitor-title">Image generation</h3><p id="art-monitor-phase"></p></div><span id="art-device" class="art-device"></span></div>
               <div class="art-step-heading"><span id="art-step-label">Denoising steps</span><strong id="art-percent">—</strong></div>
@@ -113,18 +130,6 @@
               </div>
               <details class="art-monitor-queue"><summary><span>Image queue</span><strong id="art-queue-count"></strong></summary><ul id="art-queue"></ul><p id="art-monitor-note" class="art-monitor-note"></p></details>
             </section>
-          </div>
-          <form id="action-form" class="panel action-form">
-            <div class="section-top action-heading"><h2>What do you do next?</h2><button id="dice-sound" class="quiet dice-sound" type="button" aria-pressed="true" aria-label="Dice sound enabled">Sound on</button></div>
-            <label class="sr-only" for="action-text">Your action</label><textarea id="action-text" maxlength="600" rows="2" placeholder="Describe what you do…" required></textarea>
-            <details id="manual-action-controls" class="scenario-details"><summary>Advanced controls</summary><label for="action-kind">Action type</label><select id="action-kind"><option value="auto" selected>Automatic</option><option value="investigate">Investigate</option><option value="talk">Talk</option><option value="travel">Travel</option><option value="challenge">Challenge</option><option value="rest">Rest</option><option value="fight">Fight</option><option value="guard">Guard</option><option value="flee">Flee</option><option value="heal">Use healing draught</option><option value="buy">Buy equipment / supplies</option><option value="sell">Sell equipment</option><option value="equip">Equip item</option><option value="routine">Routine (no roll)</option></select><div id="trade-fields" hidden><label for="trade-item">Item</label><select id="trade-item"></select><p class="muted" id="trade-info"></p></div></details><div class="section-top"><p id="turn-status" class="status" role="status"></p><button id="send" class="primary" type="submit">Submit action <span aria-hidden="true">→</span></button></div>
-          </form>
-          <section id="dice-result" class="dice-result" hidden aria-label="Dice roll">
-            <button id="dice-roll" type="button" class="dice-stage" aria-label="Roll D20" disabled><div id="dice-poly" aria-hidden="true" class="dice-poly"><span class="dice-facet facet-top"></span><span class="dice-facet facet-left"></span><span class="dice-facet facet-right"></span><span class="dice-facet facet-bottom"></span><strong id="dice-face" class="dice-face"></strong></div></button>
-            <div class="dice-readout"><span class="dice-label">D20 · <span id="dice-turn"></span></span><strong id="dice-outcome"></strong><span id="dice-math" class="muted"></span><span id="dice-announce" class="sr-only" role="status"></span></div><button id="cancel-roll" class="quiet" type="button" hidden>Cancel action</button>
-          </section>
-          <div class="section-top branch-heading"><h2 id="story-heading">Story</h2><select id="branch-focus" aria-label="Game Master view"><option value="">All Game Masters</option></select><button class="quiet" id="toggle-history" type="button" aria-pressed="false">History</button></div>
-          <div id="branches" class="branch-grid" aria-live="polite"></div>
         </section>
         <section id="research-workspace" hidden>
           <header class="view-heading"><h2>Research lab</h2><p>Compare Game Masters and review saved results.</p></header>

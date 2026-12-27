@@ -5,6 +5,8 @@ import binascii
 import copy
 import hashlib
 import json
+import re
+import textwrap
 import struct
 import threading
 import time
@@ -66,15 +68,75 @@ def status(backend="webui"):
         return {"available": False, "ready": False, "models": 0,
                 "message": "Local image API not detected on port 7860. Open the setup assistant."}
 
+def _visual_text(value, limit):
+    """Bounded, single-line visual anchors from canonical story data."""
+    if not isinstance(value, str):
+        return ""
+    return textwrap.shorten(" ".join(value.split()), width=limit, placeholder="…")
+
+def _mention(name, text):
+    return bool(name and re.search(r"(?<!\w)"+re.escape(name.casefold())+r"(?!\w)", text.casefold()))
+
+def visual_context(campaign, model, turn, shot):
+    """Use only the historical state for this branch/turn; never future encounters."""
+    history = campaign["branches"][model]["history"]
+    after = history[turn-1]["state"]
+    blueprint = campaign.get("starting_world", {})
+    before = history[turn-2]["state"] if turn > 1 else {
+        **blueprint, "location": blueprint.get("places", [after.get("location", "")])[0],
+        **({"clock": 0} if "clock" in after else {})
+    }
+    text = shot["caption"] + " " + shot["description"]
+    # Prefer the historical after-state for the same name, retaining any defeated
+    # encounter from the before-state when the shot explicitly names it.
+    named = {}
+    for state in (before, after):
+        for person in list(state.get("npcs", [])) + ([state["encounter"]] if state.get("encounter") else []):
+            name = person.get("name", "")
+            if _mention(name, text):
+                named[name.casefold()] = {"name": _visual_text(name, 70),
+                                          "description": _visual_text(person.get("description", ""), 120)}
+    start, end = before.get("location", ""), after.get("location", "")
+    if start == end or not start:
+        place = end
+    elif _mention(start, text) and not _mention(end, text):
+        place = start
+    elif _mention(end, text) and not _mention(start, text):
+        place = end
+    else:
+        place = f"Journey from {start} to {end}; depict only the place in this shot"
+    clock = after.get("clock")
+    phase = ("dawn","daylight","dusk","night")[clock//3%4] if type(clock) is int and clock>=0 else ""
+    if phase and type(before.get("clock")) is int:
+        previous_phase = ("dawn","daylight","dusk","night")[before["clock"]//3%4]
+        if previous_phase != phase:
+            phase = f"{previous_phase} to {phase}"
+    hero = campaign.get("character", world.character({}))
+    return {"hero_name": _visual_text(hero.get("name"), 70),
+            "hero_appearance": _visual_text(hero.get("appearance"), 160),
+            "characters": list(named.values())[:2],
+            "place": _visual_text(place, 200), "world_time": phase}
+
 def image_prompt(campaign, kind):
     hero = campaign.get("character", world.character({}))
     location = campaign.get("starting_world", {}).get("places", [""])[0]
     event = campaign.get("_illustrated_event")
     if event:
         if event.get("role") in cinematic.SHOT_ROLES:
-            return (COMMON + f"One distinct cinematic shot: {event['description']}. "
-                    f"Recurring player character: {hero['appearance']}. "
-                    f"Setting: {campaign['scenario']}")
+            ctx = event.get("visual_context") or {}
+            # Put the specific shot and repeatable visual anchors before the broad
+            # scenario; compact context helps short text encoders retain details.
+            parts = ["Realistic cinematic RPG scene. " + event["description"].rstrip(".") + ".",
+                     f"If visible, {ctx.get('hero_name', hero['name'])}: {ctx.get('hero_appearance', _visual_text(hero['appearance'],160))}."]
+            for person in ctx.get("characters", []):
+                parts.append(f"{person['name']}: {person['description']}.")
+            if ctx.get("place"):
+                parts.append(f"Place: {ctx['place']}.")
+            if ctx.get("world_time"):
+                parts.append(f"World time: {ctx['world_time']}.")
+            parts.append("Grounded lighting, coherent art direction, non-graphic, no lettering or logo.")
+            parts.append("Setting: " + _visual_text(campaign["scenario"], 200))
+            return " ".join(parts)
         if event.get("pair"):
             if event["role"] == "action":
                 return f"Illustrate the player's intended action: {event['action']}. Location before acting: {event['location']}. Character: {hero['appearance']}. {COMMON}Setting: {campaign['scenario']}"
@@ -353,7 +415,8 @@ class ArtManager:
             plan=cinematic.validate_plan(row["image_plan"])
             return [{**base, **shot, "role":cinematic.SHOT_ROLES[i],
                      "shot":i+1, "shot_count":len(plan), "cinematic":True,
-                     "plan_source":row.get("image_plan_source","model")}
+                     "plan_source":row.get("image_plan_source","model"),
+                     "visual_context":visual_context(campaign,model,turn,shot)}
                     for i,shot in enumerate(plan)]
         if campaign.get("illustrations",{}).get("turn_images")!="pair":
             return [{**base,"role":"outcome"}]

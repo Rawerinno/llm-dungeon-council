@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from dungeon import cinematic, ollama
-from dungeon.art import ArtManager, parameters
+from dungeon.art import ArtManager, parameters, visual_context, image_prompt
 from dungeon.campaigns import Manager, create, run_branch
 from dungeon.server import EVENT_ART
 from dungeon.store import Store
@@ -142,6 +142,44 @@ class CinematicTests(unittest.TestCase):
             clone=ArtManager(mgr)
             self.assertEqual(len(clone.events(ident)),8)
             self.assertEqual(clone.event_image(ident,0,3,"shot-6"),PNG)
+
+    def test_historical_visual_continuity(self):
+        params={**payload(),"character_name":"Sable","appearance":"Silver raincoat, amber spectacles",
+                "location":"Old bridge","npc_name":"Iven","npc_description":"Older watchkeeper wearing a red cap"}
+        c=create(params,fake_env());model=M[0]
+        shot={"caption":"Iven at the bridge","description":"Sable and Iven speak on the Old bridge."}
+        later_shot={"caption":"At the ruined gate","description":"A distant view of the Ruined gate."}
+        r=run_branch(c,model,{"kind":"travel","text":"Cross the bridge"},lambda *a:reply([shot,later_shot]))
+        r["state"]["location"]="Ruined gate";r["state"]["clock"]=3
+        r["state"]["npcs"].append({"name":"Unrelated","description":"Blue robe","location":"Ruined gate"})
+        future=copy.deepcopy(r);future["turn"]=2;future["state"]["location"]="Future castle"
+        future["state"]["clock"]=9
+        future["state"]["npcs"][0]["description"]="Changed description in a future turn"
+        c["turn"]=2;c["branches"][model]["state"]=future["state"]
+        c["branches"][model]["history"]=[r,future]
+        ctx=visual_context(c,model,1,shot)
+        self.assertEqual(ctx["hero_name"],"Sable")
+        self.assertEqual(ctx["hero_appearance"],"Silver raincoat, amber spectacles")
+        self.assertEqual(ctx["characters"],[{"name":"Iven","description":"Older watchkeeper wearing a red cap"}])
+        self.assertEqual(ctx["place"],"Old bridge")
+        self.assertEqual(ctx["world_time"],"dawn to daylight")
+        self.assertEqual(visual_context(c,model,1,later_shot)["place"],"Ruined gate")
+        self.assertEqual(visual_context(c,model,1,later_shot)["characters"],[])
+        with tempfile.TemporaryDirectory() as d:
+            art=ArtManager(Manager(Store(Path(d)/"db"),status=fake_env),lambda c,k:PNG)
+            tasks=art._tasks(c,model,1,all_turns=True)
+            self.assertEqual(tasks[0]["visual_context"],ctx)
+            first=image_prompt({**c,"_illustrated_event":tasks[0]},"world")
+            second=image_prompt({**c,"_illustrated_event":tasks[1]},"world")
+            self.assertIn("Silver raincoat, amber spectacles",first)
+            self.assertIn("Silver raincoat, amber spectacles",second)
+            self.assertIn("red cap",first)
+            self.assertNotIn("red cap",second)
+            self.assertNotIn("Blue robe",first)
+            self.assertNotIn("Future castle",first)
+            self.assertNotIn("Changed description",first)
+            self.assertLess(first.index(shot["description"]),first.index("Setting:"))
+            self.assertIn("Ruined gate",second)
 
     def test_retry_only_missing_shots(self):
         with tempfile.TemporaryDirectory() as d:
