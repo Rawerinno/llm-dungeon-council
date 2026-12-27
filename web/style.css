@@ -214,3 +214,24 @@ button.dice-stage:disabled{opacity:1;cursor:default}
 .scene-follow{font-size:11px;padding:4px 10px;justify-self:end}
 #active>.branch-heading{margin-top:16px}
 #active>.art-monitor{margin:12px 0}
+
+/* v1.0 Fighter sheet: readable scores and combat state, no legacy resource bars. */
+.fighter-preview{display:grid;gap:6px;padding:14px;border:1px solid var(--border,#53604f);border-radius:12px;margin:12px 0;background:rgba(195,165,104,.07)}
+.fighter-preview>span{font-size:.86rem;color:#c5cabb}
+.fighter-vitals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.fighter-stat{background:rgba(0,0,0,.2);border:1px solid var(--border,#53604f);border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:3px}
+.fighter-stat span,.fighter-resource span,.fighter-enemy span{font-size:.8rem;color:#c4c9ba}
+.fighter-stat strong{font-size:1.55rem;font-variant-numeric:tabular-nums;color:#f5e2b4}
+.fighter-hp-meter,.fighter-resource{grid-column:1/-1}
+.fighter-resource{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 0}
+.fighter-ability{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px;padding:12px}
+.fighter-ability .attribute-label{grid-column:1/-1;margin:0}
+.ability-score{font-size:1.45rem;color:#f5e2b4}
+.ability-modifier{font-size:.95rem;background:rgba(201,170,111,.15);border-radius:6px;padding:3px 8px;color:#edce90}
+#fighter-features p{font-size:.84rem;margin:6px 0}
+.fighter-enemy{display:grid;gap:7px;padding:14px;border:1px solid #9a6d51;border-radius:10px;background:rgba(128,74,45,.13);margin:10px 0}
+.fighter-mechanics{font-size:.85rem;color:#d4be94;border-left:2px solid #a48b56;padding-left:9px;line-height:1.5}
+.fighter-quick-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.fighter-quick-actions button{flex:0 1 auto;padding:8px 13px}
+.rules-credit{margin:8px auto;max-width:900px;font-size:.78rem}
+#fighter-action-fields[hidden],#fighter-quick-actions[hidden],#fighter-preview[hidden],#fighter-vitals[hidden],#fighter-bonus-wrap[hidden]{display:none}

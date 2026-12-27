@@ -25,6 +25,10 @@ class Handler(BaseHTTPRequestHandler):
             text=prompt["player_action"].lower()
             kind="rest" if "rest" in text else "travel" if "cross" in text or "travel" in text else "routine" if "wave" in text else "talk" if "goblin" in text else "investigate"
             content={"kind":kind,"item_id":""}
+        elif "kind" in props and "ability" in props:
+            text=prompt["player_action"].lower()
+            kind="initiative" if "fight" in text else "attack" if "attack" in text else "short_rest" if "rest" in text else "check"
+            content={"kind":kind,"ability":"STR","skill":"Athletics","dc":10,"advantage":"normal","foe_name":"Test raider","weapon":"longsword","second_wind":False}
         elif "answer" in props:
             content={"answer":prompt["memory"][0]["detail"]}
         elif "world" in props:

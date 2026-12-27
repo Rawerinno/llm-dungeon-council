@@ -1,6 +1,19 @@
-# LLM Dungeon Council · v0.9.6
+# LLM Dungeon Council · v1.0.0
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
+
+## v1.0.0 — Fighter adventure (2024 rules)
+
+New adventures default to a single Game Master and a **level-1 Fighter test** using the public, open-licensed **[SRD 5.2.1](https://www.dndbeyond.com/srd)** (2024 revised fifth-edition rules). An original starter scenario is selected randomly; shuffle or edit it before play. The game is independent, not an official Dungeons & Dragons product.
+
+- Fixed Human Soldier build: STR 17, DEX 13, CON 15, INT 8, WIS 12, CHA 10; proficiency +2; STR/CON saves; Athletics, Intimidation, Perception, Survival and Insight. Defense fighting style; Tough and Savage Attacker. Chain mail and shield gives AC 19; greatsword loadout AC 17; 14 HP, one d10 Hit Die.
+- Checks and saves use the selected ability, applicable proficiency and GM-assigned DC; advantage/disadvantage use two d20s. Natural 1/20 are special on attack rolls and death saves, not ordinary checks.
+- One-opponent initiative and automatic opponent turns. Longsword (Sap), shortsword (Vex), greatsword (Graze). Critical hits double weapon damage dice; Savage Attacker uses the higher of two damage rolls. Second Wind: two uses, d10 + level, optional bonus action before attack; short rest restores one use, long rest restores all. Dodge, short/long rest, death saves, stabilization and recovery are engine-owned. Random seed and dice are recorded; the primary d20 still waits for your click.
+- The GM selects the action, relevant skill, DC and contextual advantage, then narrates the fixed mechanical outcome. Manual controls are available for transparent testing. Cinematic images, concise narration, campaign deletion and saved data remain available.
+
+**Scope:** This is a deliberately bounded implementation rather than all of the 2024 tabletop rules. Fixed character creation and loadouts, one original enemy stat block, abstract positioning, no tactical movement, opportunity attacks, reactions, full conditions, spells, leveling, Human Heroic Inspiration, crafting, coin economy or complete monster/NPC rules. The enemy does not attack unconscious characters. Rest assumes a safe uninterrupted period; the clock uses abstract exploration minutes. No automatic claim of full rules compliance. The original Lantern rules are still available for legacy campaigns and benchmark comparability; previous research results are not retroactively mixed with Fighter results.
+
+This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
 **Illustrated continuity (v0.9.6):** Visual prompts now use compact canonical hero appearance, explicitly named NPC or encounter descriptions, and historical branch location/time anchors. Old turns are illustrated with their own saved state rather than present-day state; no extra inference or image downloads. This is text conditioning, not identity-locked image-to-image generation, so visual details can still vary. Inline previous/next controls and Follow latest make browsing the filmstrip easier. The story is placed before your next action, with detailed image monitoring below gameplay.
 
@@ -20,7 +33,7 @@ A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how sma
 
 **Research question:** How effectively can small, locally deployed language models manage complex, persistent and interactive narrative environments?
 
-This is a separate project from [LLM Safety Council](https://github.com/Rawerinno/llm-safety-council). It is not a recreation of a commercial RPG or its rules. This release is a working research prototype, not a finished RPG.
+This is a separate project from [LLM Safety Council](https://github.com/Rawerinno/llm-safety-council). The original adventure and game interface use an open-licensed 5E-compatible rules subset in Fighter mode. This release is a working research prototype, not a finished RPG.
 
 ## One-click Windows launcher
 
@@ -73,7 +86,7 @@ Select **one or two installed judges**, set concurrency 1, and create a fresh ca
 
 - Custom scenario and starting location, fixed seed, selection of one through six judges.
 - Independent branches with the same initial world and shared player actions.
-- Original deterministic d20 system; no external game rules/assets.
+- Deterministic d20 resolution; legacy original rules and the open-licensed Fighter subset; no copied commercial assets.
 - A Game Master proposes one narrative world event; only the motor can apply it.
 - Configurable 1–3 concurrent requests; sequential default, model unload after each request to reduce memory demand.
 - SQLite archive of every completed shared turn and per-branch history, JSON export.
@@ -81,7 +94,7 @@ Select **one or two installed judges**, set concurrency 1, and create a fresh ca
 - Live-only new campaigns and benchmarks. Legacy scripted archives remain readable/exportable, but cannot be continued.
 - Local HTTP only, no remote inference API.
 
-## Original rules: Lantern Rules v4
+## Legacy rules: Lantern Rules v4 (research and archived adventures)
 
 The player starts with 12 HP, 3 supplies, Lantern and Rope. Select a character archetype: Investigator, Scout, Diplomat or Guardian. Each has four attributes (Wits, Presence, Agility, Might) with a total of six modifier points. The action type selected is canonical; the free text is the roleplay description.
 
