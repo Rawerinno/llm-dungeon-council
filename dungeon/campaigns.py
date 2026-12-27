@@ -9,7 +9,7 @@ import re
 import json
 import textwrap
 from datetime import datetime, timezone
-from . import __version__, engine, ollama, world, combat, advanced
+from . import __version__, engine, ollama, world, combat, advanced, cinematic
 from .art import settings as illustration_settings
 
 def now():
@@ -45,15 +45,16 @@ def create(payload, environment=None, rules_version=None):
     blueprint = world.blueprint(payload, scenario, location)
     rules = combat if rules_version == combat.RULES_VERSION else advanced
     level = advanced.difficulty(payload.get("difficulty","adaptive"))
-    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": rules.RULES_VERSION, "difficulty":level, "narration":narration, "character": hero, "starting_world": blueprint, "illustrations": illustration_settings(payload),
+    illustrations = illustration_settings(payload)
+    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": rules.RULES_VERSION, "difficulty":level, "narration":narration, "character": hero, "starting_world": blueprint, "illustrations": illustrations,
             "id": uuid.uuid4().hex, "title": title, "scenario": scenario, "mode": mode,
             "seed": seed, "concurrency": concurrency, "models": models, "environment": env,
-            "inference_settings": {"temperature": 0.5, "context_tokens": 8192, "output_tokens": 480 if narration=="concise" else 640, "narration":narration,
+            "inference_settings": {"temperature": 0.5, "context_tokens": 8192, "output_tokens": cinematic.output_limit(narration=="concise", cinematic.enabled({"illustrations": illustrations})), "narration":narration,
                                    "keep_alive_seconds": 0, "recent_history_turns": 4 if rules is advanced else 6, "retrieved_memory_records": 12 if rules is advanced else 0, "seed_policy": "campaign seed + turn"},
             "created": now(), "updated": now(), "turn": 0, "actions": [], "branches": {
                 m: {"state": rules.initial_state(location, hero, blueprint, level) if rules is advanced else rules.initial_state(location,hero,blueprint), "history": []} for m in models}}
 
-def concise_text(text, sentences=3, words=45, chars=360):
+def concise_text(text, sentences=3, words=38, chars=300):
     """Display-only safety net: preserve original response in archive and research."""
     normalized=" ".join(text.split())
     parts=re.split(r"(?<=[.!?])\s+",normalized)
@@ -68,9 +69,9 @@ def concise_text(text, sentences=3, words=45, chars=360):
 def narration_prompt(system, prompt, style):
     if style!="concise":return system,prompt
     value=json.loads(prompt);value["narration_style"]="concise"
-    system+=(" BREVITY IS ESSENTIAL: narrate in 2–3 short, easy English sentences, at most 45 words and 360 characters. "
+    system+=(" BREVITY IS ESSENTIAL: narrate in 2–3 short, easy English sentences, at most 38 words and 300 characters. Keep each sentence around 8–12 words. Use simple, direct language. "
              "Focus on one clear result and one vivid detail. Avoid explaining dice or repeating engine numbers; the UI shows them. "
-             "Give 2 or 3 optional action suggestions, each 3–6 words (at most 54 characters), using plain English. "
+             "Give 2 or 3 optional action suggestions, each 2–5 words (at most 48 characters), using plain English. "
              "No headings, flowery exposition or long dialogue. The player can freely type any other action.")
     return system,json.dumps(value,ensure_ascii=False)
 
@@ -104,6 +105,8 @@ def run_branch(campaign, model, action, generate=ollama.generate):
     started = time.perf_counter()
     status, error, tokens = "ok", None, {}
     narrative, choices, proposal, accepted = "", [], None, None
+    planned = campaign["mode"] == "live" and cinematic.enabled(campaign)
+    image_plan = None
     if branch["state"]["status"] != "active":
         status = "skipped"
         narrative = "This branch has already ended."
@@ -114,7 +117,13 @@ def run_branch(campaign, model, action, generate=ollama.generate):
             else:
                 system, prompt = rules.prompt_payload(campaign, branch, action, mechanics, state)
                 system,prompt=narration_prompt(system,prompt,campaign.get("narration","detailed"))
+                if planned:
+                    payload = json.loads(prompt)
+                    payload["image_plan"] = True
+                    prompt = json.dumps(payload, ensure_ascii=False)
+                    system += cinematic.PLAN_INSTRUCTION
                 raw, tokens = generate(model, system, prompt, campaign["seed"] + turn)
+            raw, image_plan = cinematic.unpack(raw, planned)
             output = rules.parse_output(raw)
             narrative, choices, proposal = output["narrative"], output["choices"], output["event"]
             state, rejection = rules.apply_event(state, mechanics, proposal)
@@ -128,13 +137,24 @@ def run_branch(campaign, model, action, generate=ollama.generate):
             status, error = "inference_error", "Local model request failed or timed out."
         if not narrative:
             narrative = "No valid narration was received. The engine outcome is still recorded."
+    storyboard = {}
+    if planned and status in ("ok", "rule_violation"):
+        if status == "rule_violation":
+            # Never commission illustrations of a rejected model-proposed event.
+            image_plan, source = [], "rejected_event"
+        elif image_plan is None:
+            image_plan = [{"caption": "Current scene", "description": concise_text(narrative, 3, 35, cinematic.MAX_DESCRIPTION)[:cinematic.MAX_DESCRIPTION]}]
+            source = "fallback"
+        else:
+            source = "model"
+        storyboard = {"image_plan": image_plan, "image_plan_source": source}
     latency = round(time.perf_counter() - started, 3) if status != "skipped" else None
     return {"turn": turn, "action": copy.deepcopy(action), "state": state, "mechanics": mechanics,
-            "narrative": narrative, "choices": choices,
-            **({"display_narrative":concise_text(narrative),"choice_labels":[concise_text(c,1,6,54) for c in choices]} if campaign.get("narration")=="concise" else {}),
+            "narrative": narrative, "choices": choices, **storyboard,
+            **({"display_narrative":concise_text(narrative),"choice_labels":[concise_text(c,1,5,48) for c in choices]} if campaign.get("narration")=="concise" else {}),
             "proposed_event": proposal,
             "accepted_event": accepted, "status": status, "error": error, "latency_seconds": latency,
-            "tokens": tokens, "simulated": campaign["mode"] == "demo"}
+            "tokens": tokens, "output_token_limit": cinematic.output_limit(campaign.get("narration")=="concise", planned), "simulated": campaign["mode"] == "demo"}
 
 def validate_action(payload):
     if not isinstance(payload, dict) or payload.get("kind") not in (*advanced.ACTIONS,"auto"):

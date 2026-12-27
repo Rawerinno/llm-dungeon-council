@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 import urllib.request
-from . import engine, ollama, world
+from . import engine, ollama, world, cinematic
 
 BASE = "http://127.0.0.1:7860"
 INTEL_BASE = "http://127.0.0.1:7861"
@@ -33,7 +33,7 @@ def settings(payload):
         if mode not in ("cinematic","balanced","performance"):raise ValueError("Invalid illustration mode.")
         result.update(auto_start=mode!="performance",auto_events=mode!="performance")
     backend=result["backend"]
-    if backend not in ("intel","webui") or result["scope"] not in ("focus","all") or result["turn_images"] not in ("scene","pair"):
+    if backend not in ("intel","webui") or result["scope"] not in ("focus","all") or result["turn_images"] not in ("scene","pair","adaptive"):
         raise ValueError("Invalid image backend or scope.")
     if any(type(result[key]) is not bool for key in ("auto_start", "auto_events", "refine", "background", "reuse")) or result["quality"] not in (INTEL_PROFILES if backend=="intel" else ("fast","balanced")):
         raise ValueError("Invalid illustration settings.")
@@ -71,6 +71,10 @@ def image_prompt(campaign, kind):
     location = campaign.get("starting_world", {}).get("places", [""])[0]
     event = campaign.get("_illustrated_event")
     if event:
+        if event.get("role") in cinematic.SHOT_ROLES:
+            return (COMMON + f"One distinct cinematic shot: {event['description']}. "
+                    f"Recurring player character: {hero['appearance']}. "
+                    f"Setting: {campaign['scenario']}")
         if event.get("pair"):
             if event["role"] == "action":
                 return f"Illustrate the player's intended action: {event['action']}. Location before acting: {event['location']}. Character: {hero['appearance']}. {COMMON}Setting: {campaign['scenario']}"
@@ -125,7 +129,7 @@ def parameters(campaign, kind):
     event = campaign.get("_illustrated_event")
     seed = campaign["seed"] + (1 if kind == "portrait" else 0)
     if event:
-        data = (f"{campaign['seed']}:{event['model']}:{event['turn']}" + (":action" if event.get("role")=="action" else "")).encode()
+        data = (f"{campaign['seed']}:{event['model']}:{event['turn']}" + (":"+event["role"] if event.get("role","outcome")!="outcome" else "")).encode()
         seed = int.from_bytes(hashlib.sha256(data).digest()[:4], "big") % (2**31 - 1)
     prompt=image_prompt(campaign,kind)
     refinement=campaign.get("_visual_prompts", {}).get(kind)
@@ -256,11 +260,11 @@ class ArtManager:
             return self._read_image(self.root / ident / manifest["generation"] / (kind + ".png"))
 
     def event_image(self, ident, index, turn, role="outcome"):
-        if role not in ("action","outcome") or not 0 <= index < 6 or not 1 <= turn <= engine.MAX_TURNS:
+        if role not in ("action","outcome",*cinematic.SHOT_ROLES) or not 0 <= index < 6 or not 1 <= turn <= engine.MAX_TURNS:
             return None
         if not any(row.get("index") == index and row.get("turn") == turn and row.get("role","outcome")==role for row in self.events(ident)):
             return None
-        return self._read_image(self.root / ident / "events" / (f"{index}-{turn}"+("-action" if role=="action" else "")+".png"))
+        return self._read_image(self.root / ident / "events" / (f"{index}-{turn}"+("-"+role if role!="outcome" else "")+".png"))
 
     @staticmethod
     def _read_image(path):
@@ -285,6 +289,8 @@ class ArtManager:
 
     @staticmethod
     def _task_label(task):
+        if task.get("role") in cinematic.SHOT_ROLES:
+            return f"Turn {task['turn']} · {task['shot']}/{task['shot_count']} · {task['caption']}"
         return f"Turn {task['turn']} · "+(("Your action" if task["role"]=="action" else "GM response") if task.get("pair") else task["model"])
 
     def _schedule_locked(self, campaign, tasks):
@@ -342,6 +348,13 @@ class ArtManager:
 
     def _tasks(self, campaign, model, turn, all_turns=False):
         base=self._task(campaign,model,turn,all_turns)
+        row=campaign["branches"][model]["history"][turn-1]
+        if "image_plan" in row:
+            plan=cinematic.validate_plan(row["image_plan"])
+            return [{**base, **shot, "role":cinematic.SHOT_ROLES[i],
+                     "shot":i+1, "shot_count":len(plan), "cinematic":True,
+                     "plan_source":row.get("image_plan_source","model")}
+                    for i,shot in enumerate(plan)]
         if campaign.get("illustrations",{}).get("turn_images")!="pair":
             return [{**base,"role":"outcome"}]
         history=campaign["branches"][model]["history"]
@@ -368,7 +381,7 @@ class ArtManager:
                 raise LookupError("Campaign not found.")
             tasks = self._available_tasks(campaign, self._tasks(campaign, model, turn, all_turns=True))
             if not tasks:
-                raise ValueError("Event already illustrated or campaign illustration limit reached.")
+                raise ValueError("No missing planned images, or campaign illustration limit reached.")
             self._schedule_locked(campaign, tasks)
 
     def after_turn_locked(self, campaign, focus=None):
@@ -381,11 +394,13 @@ class ArtManager:
             models=[focus if focus in models else models[0]]
         for model in models:
             try:
-                branch_tasks=self._tasks(campaign,model,campaign["turn"]);task=branch_tasks[-1]
+                branch_tasks=self._tasks(campaign,model,campaign["turn"])
+                if not branch_tasks:continue
+                task=branch_tasks[-1]
                 row=campaign["branches"][model]["history"][-1]
                 # Reuse the current location illustration only for non-visual,
                 # ordinary actions, never for travel, combat or accepted events.
-                if config.get("reuse") and not row.get("accepted_event") and row["action"]["kind"] in ("rest","talk","investigate","routine") and not row["state"].get("encounter"):
+                if config.get("reuse") and "image_plan" not in row and not row.get("accepted_event") and row["action"]["kind"] in ("rest","talk","investigate","routine") and not row["state"].get("encounter"):
                     prior=[r for r in self.events(campaign["id"]) if r["model"]==model and r.get("role","outcome")=="outcome"]
                     same=(prior and prior[-1]["location"]==task["location"]) or (not prior and self.manifest(campaign["id"]) and task["location"]==campaign["starting_world"]["places"][0])
                     if same:continue
@@ -398,7 +413,7 @@ class ArtManager:
         if pending:
             if pending["campaign"]==campaign["id"] and not pending["stop"] and pending.get("background"):
                 # Paired art keeps turn order; legacy scene mode coalesces.
-                self.queued=(campaign,(self.queued[1] if self.queued and config.get("turn_images")=="pair" else [])+tasks)
+                self.queued=(campaign,(self.queued[1] if self.queued and config.get("turn_images") in ("pair","adaptive") else [])+tasks)
             return
         self._schedule_locked(campaign, tasks)
 
@@ -419,7 +434,7 @@ class ArtManager:
         folder = self.root / campaign["id"]
         directory = folder / "events"
         directory.mkdir(parents=True, exist_ok=True)
-        path = directory / (f"{task['index']}-{task['turn']}" + ("-action" if task.get("role")=="action" else "") + ".png")
+        path = directory / (f"{task['index']}-{task['turn']}" + ("-"+task["role"] if task.get("role","outcome")!="outcome" else "") + ".png")
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(data)
         tmp.replace(path)

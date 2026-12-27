@@ -4,7 +4,7 @@ import copy
 import urllib.error
 import urllib.request
 from .engine import MODELS, SCHEMA, strict_loads
-from . import world, combat, advanced
+from . import world, combat, advanced, cinematic
 
 BASE = "http://127.0.0.1:11434"
 
@@ -84,17 +84,22 @@ def generate(model, system, prompt, seed):
         context=json.loads(prompt)
         schema = {world.RULES_VERSION: world.SCHEMA, combat.RULES_VERSION: combat.SCHEMA, advanced.RULES_VERSION: advanced.SCHEMA}.get(context.get("rules"), SCHEMA)
         concise=context.get("narration_style")=="concise"
-        if concise:
+        planned=context.get("image_plan") is True
+        if concise or planned:
             schema=copy.deepcopy(schema)
-            schema["properties"]["narrative"]["maxLength"]=360
-            schema["properties"]["choices"]["items"]["maxLength"]=54
+        if concise:
+            schema["properties"]["narrative"]["maxLength"]=300
+            schema["properties"]["choices"]["items"]["maxLength"]=48
+        if planned:
+            schema["properties"]["image_plan"]=copy.deepcopy(cinematic.PLAN_SCHEMA)
+            schema["required"].append("image_plan")
     except (ValueError, TypeError, AttributeError):
         schema = SCHEMA
-        concise=False
+        concise=planned=False
     payload = {"model": model, "messages": [{"role": "system", "content": system},
                                           {"role": "user", "content": prompt}],
                "format": schema, "stream": False, "keep_alive": 0,
-               "options": {"seed": seed % (2**31 - 1), "temperature": 0.5, "num_ctx": 8192, "num_predict": 480 if concise else 640}}
+               "options": {"seed": seed % (2**31 - 1), "temperature": 0.5, "num_ctx": 8192, "num_predict": cinematic.output_limit(concise, planned)}}
     if model.startswith("qwen3:"):
         payload["think"] = False
     response = request("/api/chat", payload)
