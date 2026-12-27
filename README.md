@@ -1,6 +1,12 @@
-# LLM Dungeon Council · v1.0.0
+# LLM Dungeon Council · v1.1.0
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
+
+## v1.1.0 — Living scenery
+
+The adventure now uses the current locally generated world, action or outcome as a cinematic background, shared by the scene stage and the page. A different shot selected in the filmstrip immediately changes the backdrop; follow-latest remains the default. When only an older illustration is available, the existing turn/previous-scene label remains visible. The backdrop is decorative and intentionally uses cover; select **Artwork** to see complete native-aspect images in the existing inline gallery. Page backdrop can be disabled under Image settings without changing generation. No image is shown before a campaign has been opened; no stock images, extra image model requests or image downloads are added.
+
+The responsive adventure now has a compact scene/title/turn/location stage, a symbol-led Fighter dashboard with portrait, HP, AC, initiative, proficiency, weapon mastery, resources and all six ability modifiers/scores. Quick actions use icons and labels, story and input sit together, and campaign details and GPU/RAM diagnostics expand on demand. Legacy campaigns, exports, manual D20 rolls, image modes, benchmark suites and all game mechanics are preserved.
 
 ## v1.0.0 — Fighter adventure (2024 rules)
 
