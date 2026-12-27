@@ -23,7 +23,7 @@ class Handler(BaseHTTPRequestHandler):
         prompt=json.loads(b["messages"][-1]["content"])
         if "kind" in props and "item_id" in props:
             text=prompt["player_action"].lower()
-            kind="rest" if "rest" in text else "travel" if "cross" in text or "travel" in text else "routine" if "wave" in text else "investigate"
+            kind="rest" if "rest" in text else "travel" if "cross" in text or "travel" in text else "routine" if "wave" in text else "talk" if "goblin" in text else "investigate"
             content={"kind":kind,"item_id":""}
         elif "answer" in props:
             content={"answer":prompt["memory"][0]["detail"]}
@@ -36,6 +36,13 @@ class Handler(BaseHTTPRequestHandler):
                 event={"kind":"location","target":"","detail":"Nearby passage"}
             content={"narrative":"The lantern casts a warm glow." if prompt.get("narration_style")=="concise" else "The lantern casts a warm glow. "+outcome["summary"],
                      "choices":["Look around","Continue carefully"],"event":event}
+            if "image_plan" in props:
+                content["image_plan"] = [] if action["kind"] in ("rest","routine") else [
+                    {"caption":"Approach the goblin","description":"The adventurer approaches a goblin holding a coin pouch."},
+                    {"caption":"Discuss the offer","description":"The goblin and adventurer discuss the offer face to face."}
+                ] if "goblin" in action["text"].lower() else [
+                    {"caption":"Lantern glow","description":"The adventurer stands beside a warmly glowing lantern."}
+                ]
         self.reply({"message":{"content":json.dumps(content)},"done_reason":"stop","prompt_eval_count":200,"eval_count":50})
 
 if __name__=="__main__":

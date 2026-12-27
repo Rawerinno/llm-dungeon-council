@@ -7,7 +7,7 @@ import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
-from . import __version__, engine, ollama, world, combat, advanced, research
+from . import __version__, engine, ollama, world, combat, advanced, research, cinematic
 from .art import ArtManager, settings as illustration_settings
 from .memory import MemoryManager
 from .benchmark import BenchmarkManager, catalog as benchmark_catalog
@@ -25,7 +25,7 @@ ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|s
 BENCHMARK = re.compile(r"^/api/benchmarks/([0-9a-f]{32})(?:/(pause|resume|report.csv))?$")
 MEMORY = re.compile(r"^/api/campaigns/([0-9a-f]{32})/memory$")
 RESEARCH = re.compile(r"^/api/campaigns/([0-9a-f]{32})/(review|research|research.csv)$")
-EVENT_ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art/event/([0-5])/([1-9][0-9]{0,2})(?:/(action))?$")
+EVENT_ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art/event/([0-5])/([1-9][0-9]{0,2})(?:/(action|shot-[1-4]))?$")
 
 def handler_for(manager, status=ollama.status, launch_token=None, art_generator=None, art_probe=None, allow_fixtures=False, memory_respond=None):
     art = ArtManager(manager, art_generator, probe=art_probe) if art_generator else ArtManager(manager, probe=art_probe)
@@ -173,7 +173,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                         return self.respond(202,{"status":"accepted"})
                 if path == "/api/campaigns":
                     payload=live_payload(self.read_body())
-                    if not allow_fixtures and "illustrations" not in payload:payload["illustrations"]={"mode":"cinematic","backend":"intel","quality":"turbo","scope":"focus","background":True,"reuse":True,"refine":False}
+                    if not allow_fixtures and "illustrations" not in payload:payload["illustrations"]={"mode":"cinematic","backend":"intel","quality":"turbo","scope":"focus","background":True,"reuse":False,"refine":False,"turn_images":"adaptive"}
                     campaign = manager.create(payload)
                     if campaign["illustrations"]["auto_start"]:
                         art.start(campaign["id"], automatic=True)
@@ -190,6 +190,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                                 c=manager.store.get(match.group(1))
                                 if c is None:raise LookupError("Campaign not found.")
                                 c["illustrations"]=illustration_settings({"illustrations":payload})
+                                c.setdefault("inference_settings",{})["output_tokens"]=cinematic.output_limit(c.get("narration")=="concise", cinematic.enabled(c))
                                 manager.store.save(c,c["turn"])
                             return self.respond(200,{"saved":True})
                         if match.group(2) == "event":
