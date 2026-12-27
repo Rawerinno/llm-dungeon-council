@@ -31,7 +31,7 @@ def create(payload, environment=None, rules_version=None):
     env = environment if mode == "live" else None
     if mode == "live":
         if not env or not env["available"]:
-            raise ValueError("Ollama is unavailable. Launch Ollama or choose Demo mode.")
+            raise ValueError("Ollama is unavailable. Start Ollama and refresh the installed models.")
         missing = [m for m in models if not env["models"][m]["installed"]]
         if missing:
             raise ValueError("Install selected models first: " + ", ".join(missing))
@@ -43,7 +43,7 @@ def create(payload, environment=None, rules_version=None):
             "id": uuid.uuid4().hex, "title": title, "scenario": scenario, "mode": mode,
             "seed": seed, "concurrency": concurrency, "models": models, "environment": env,
             "inference_settings": {"temperature": 0.5, "context_tokens": 8192, "output_tokens": 640,
-                                   "keep_alive_seconds": 0, "recent_history_turns": 6, "seed_policy": "campaign seed + turn"},
+                                   "keep_alive_seconds": 0, "recent_history_turns": 4 if rules is advanced else 6, "retrieved_memory_records": 12 if rules is advanced else 0, "seed_policy": "campaign seed + turn"},
             "created": now(), "updated": now(), "turn": 0, "actions": [], "branches": {
                 m: {"state": rules.initial_state(location, hero, blueprint, level) if rules is advanced else rules.initial_state(location,hero,blueprint), "history": []} for m in models}}
 

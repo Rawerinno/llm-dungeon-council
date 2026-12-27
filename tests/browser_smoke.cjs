@@ -19,6 +19,9 @@ let browser;
   await new Promise((resolve,reject)=>{imageServer.once('error',reject);imageServer.listen(7860,'127.0.0.1',resolve);});
   for(let i=0;i<80;i++){try{const r=await fetch(origin);const m=await fetch("http://127.0.0.1:11434/api/version");if(r.ok&&m.ok)break;}catch(_){}if(i===79)throw Error('Server not ready');await new Promise(r=>setTimeout(r,150));}
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+  const demoResponse=await fetch(origin+'/api/campaigns',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'demo'})});
+  assert.equal(demoResponse.status,400);
+  assert.match((await demoResponse.json()).error,/Simulated mode was removed/);
   const page=await browser.newPage({viewport:{width:1440,height:1000},acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   await page.goto(origin);await page.locator('body.ready').waitFor();

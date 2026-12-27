@@ -57,7 +57,7 @@ def build(payload):
         raise ValueError("Choose Quick or Full suite.")
     mode=payload.get("mode","demo")
     if mode not in ("demo","live"):
-        raise ValueError("Choose Demo or Live.")
+        raise ValueError("Unsupported inference mode.")
     models=engine.select_models(payload.get("models"))
     n=payload.get("seed_count",1);concurrency=payload.get("concurrency",1)
     if type(n) is not int or not 1<=n<=3 or type(concurrency) is not int or not 1<=concurrency<=3:
@@ -197,7 +197,7 @@ class BenchmarkManager:
                          "inference_errors":sum(r["status"]=="inference_error" for r in attempted),
                          "mean_latency_seconds":research.mean(lat),"total_latency_seconds":round(sum(lat),3) if lat else None,
                          "rated_turns":len(human[m]),"mean_human_rating":research.mean(scores)})
-        return {"rows":rows,"cases":cases,"notice":"Scripted shared actions may have unequal relevance in divergent worlds. Demo is not a model benchmark. Human ratings are separate and optional."}
+        return {"rows":rows,"cases":cases,"notice":"Scripted shared actions may have unequal relevance in divergent worlds. Historical scripted archives are not model benchmarks. Human ratings are separate and optional."}
     def csv(self,b):
         stream=io.StringIO(newline="")
         rows=b["report"]["rows"]
