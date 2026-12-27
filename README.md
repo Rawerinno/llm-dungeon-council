@@ -1,4 +1,4 @@
-# LLM Dungeon Council · v0.5.0
+# LLM Dungeon Council · v0.6.0
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
 
@@ -121,7 +121,7 @@ A failed/invalid model response is recorded as no valid narration; mechanical co
 
 For first comparisons, freeze the scenario, starting location, seed, model tags/digests, inference settings and sequence of player actions. Record actual hardware, Ollama version and concurrency. The shared input remains identical across branches, but their worlds diverge; after divergence an action may fit one narrative better than another. This is a meaningful interactive test but not a controlled claim of equal narrative difficulty. Repeat with multiple scenarios and seeds.
 
-The dashboard currently reports *mechanical output diagnostics*: attempts, valid structured JSON, rejected explicit state proposals, malformed outputs, inference failures, accepted events and mean request latency. These are not creativity, narrative quality, safety or general reasoning scores. Demo timings and outputs are not model measurements. No automatic creativity score, model-voted Game Master or automated benchmark runner has been implemented yet. Human assessments are now supported. Persistent NPCs, quests and engine-controlled encounters are available.
+The dashboard currently reports *mechanical output diagnostics*: attempts, valid structured JSON, rejected explicit state proposals, malformed outputs, inference failures, accepted events and mean request latency. These are not creativity, narrative quality, safety or general reasoning scores. Demo timings and outputs are not model measurements. No automatic creativity score or model-voted Game Master has been implemented. Human assessments and automated scenario suites are supported. Persistent NPCs, quests and engine-controlled encounters are available.
 
 Upcoming work: scripted scenario/action suites, objective memory probes, richer rules, independent human ratings, longer sessions and a cost/quality analysis.
 
@@ -130,6 +130,12 @@ Upcoming work: scripted scenario/action suites, objective memory probes, richer 
 Open **Human evaluation → Open blind review**, select a completed turn, and score each eligible response from 1 to 5 on narrative coherence, player agency, creativity, rule fidelity and world continuity. The response order is deterministically pseudorandomized per campaign/turn; model labels are hidden in this view. This is not a fully blinded experiment if you have already seen the model-labelled branches or recognize writing styles. The rubric, recent context, mechanical outcome and accepted event are visible. Malformed/inference-error/skipped responses are not rateable; explicit rule violations are rateable and should be judged accordingly. Ratings persist separately in SQLite with one score per model/turn; saving again updates the existing evaluation.
 
 **Show model comparison** displays mean human ratings, rating coverage, structured output validity, explicit event acceptance and latency. It does not claim statistical significance or rank models by a synthetic creativity score. **Export research CSV** contains per-model aggregates, token counts where provided, completion counts and rating dimensions; JSON exports preserve individual scores, notes, mode and raw turns. Demo results must not be used as live model performance. For meaningful analysis use balanced rating coverage across models, independent raters or separately saved campaign replicas, fixed scenarios and seeds, and report missing or invalid responses.
+
+### Automated scenario suites (v0.6)
+
+Use **Automated benchmark** in the sidebar. Choose Quick (2 detailed scenarios) or Full (6), and 1–3 fixed seeds (11, 23, 42). Each scenario has eight predefined actions, so Quick with one seed and six models requests at most 96 responses; Full with three seeds and six models requests at most 864. Selection, mode and concurrency are inherited from the New campaign form. Demo is scripted; live uses the actual local Ollama models. Every case creates a separate archived campaign with an explicit suite version, scenario, action list and seed. Generated art is disabled to isolate workload. No tests run until you explicitly click **Run benchmark**; Live confirms the request.
+
+The runner persists the case list and every committed shared turn, permits one suite at a time, and blocks simultaneous manual model/image jobs. Click **Pause after turn** to stop once the current shared turn commits, then Resume to continue from its next action. If the launcher closes, the persisted suite displays Interrupted when reopened; Resume reuses the saved campaign IDs. Completed runs and partial results can be inspected with View results; click Open campaign to review individual turns and submit human ratings. Exports provide per-model aggregate CSV and JSON with per-case summaries, settings, seeds, scenarios and action sequences. Actual request totals can be below the upper bound when branches end. Latencies are descriptive request metrics, not wall-clock benchmark throughput. Model errors are recorded and do not silently disappear. Fixed action sequences may fit different branch histories unequally; these are behavioral stress tests rather than validated objective narrative-quality labels.
 
 ## Persistence and local privacy
 

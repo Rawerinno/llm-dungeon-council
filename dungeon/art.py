@@ -169,7 +169,7 @@ class ArtManager:
             pending = self.manager.art_pending
             own = dict(pending) if pending and pending["campaign"] == ident else None
             error = self.errors.get(ident)
-            busy = bool(self.manager.pending or pending)
+            busy = bool(self.manager.pending or pending or self.manager.batch_owner)
         manifest = self.manifest(ident)
         return {"source": "local-generated" if manifest else "preset", "manifest": manifest,
                 "pending": own, "busy": busy, "error": error, "events": self.events(ident), "event_limit": MAX_EVENT_IMAGES}
@@ -198,7 +198,7 @@ class ArtManager:
 
     def start(self, ident, automatic=False):
         with self.manager.lock:
-            if self.manager.pending or self.manager.art_pending:
+            if self.manager.pending or self.manager.art_pending or self.manager.batch_owner:
                 if automatic:
                     self.errors[ident] = "Automatic illustration skipped: another job is running. You can generate the images later."
                     return False
@@ -247,7 +247,7 @@ class ArtManager:
 
     def start_event(self, ident, model, turn):
         with self.manager.lock:
-            if self.manager.pending or self.manager.art_pending:
+            if self.manager.pending or self.manager.art_pending or self.manager.batch_owner:
                 raise ValueError("Wait for the current model or image job to finish.")
             campaign = self.manager.store.get(ident)
             if campaign is None:

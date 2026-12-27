@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const el=(tag,content='',cls='')=>{const n=document.createElement(tag);if(cls)n.className=cls;n.textContent=String(content);return n;};
-let imageReady=false,catalog={},archetypes={},defaultScenario="",defaultCharacter={},ollama=null,chosen=new Set(),activeId=null,current=null,isLoading=false,isSending=false,isArtSending=false,poll=null,historyOpen=false,selectionToken=0;
+let benchmarkCatalog=null,benchmarkActive=null,benchmarkData=null,benchmarkPoll=null,benchmarkToken=0,imageReady=false,catalog={},archetypes={},defaultScenario="",defaultCharacter={},ollama=null,chosen=new Set(),activeId=null,current=null,isLoading=false,isSending=false,isArtSending=false,poll=null,historyOpen=false,selectionToken=0;
 function message(id,text,error=false){const n=$(id);n.textContent=text;n.classList.toggle('error',error);}
 async function api(path,method='GET',body){
  const res=await fetch(path,{method,headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
@@ -15,9 +15,10 @@ function renderModels(){
   const installed=!!ollama?.models?.[id]?.installed;
   if(live&&!installed)chosen.delete(id);
   const label=el('label','','model-toggle'),input=el('input');input.type='checkbox';input.value=id;input.checked=chosen.has(id);input.disabled=live&&!installed;
-  input.addEventListener('change',()=>{if(input.checked)chosen.add(id);else chosen.delete(id);});
+  input.addEventListener('change',()=>{if(input.checked)chosen.add(id);else chosen.delete(id);updateBenchmarkEstimate();});
   label.append(input,el('span',name),el('small',installed?'Installed':live?'Missing':'Demo ready'));box.append(label);
  }
+ updateBenchmarkEstimate();
 }
 async function refreshStatus(initial=false){
  $('refresh-status').disabled=true;
@@ -72,6 +73,73 @@ $('create-form').onsubmit=async ev=>{
  }catch(e){message('create-status',e.message,true);}
  finally{isLoading=false;$('create').disabled=false;}
 };
+function updateBenchmarkEstimate(){
+ const suite=benchmarkCatalog?.suites?.[$('benchmark-suite').value];
+ const n=Number($('benchmark-seeds').value);const turns=suite?suite.reduce((sum,c)=>sum+c.actions.length,0)*n:0;
+ $('benchmark-estimate').textContent=turns?turns+' shared turns · up to '+(turns*chosen.size)+' model requests · '+$('mode').value.toUpperCase():'Loading suite…';
+ $('benchmark-start').disabled=!chosen.size||!!benchmarkData?.busy||!benchmarkCatalog;
+}
+$('benchmark-suite').onchange=updateBenchmarkEstimate;$('benchmark-seeds').onchange=updateBenchmarkEstimate;
+async function listBenchmarks(){
+ try{const x=await api('/api/benchmarks'),select=$('benchmark-saved');select.replaceChildren();const blank=el('option','Select a benchmark');blank.value='';select.append(blank);
+  for(const b of x.benchmarks){const o=el('option',b.suite.toUpperCase()+' · '+b.mode.toUpperCase()+' · '+b.status+' · '+b.id.slice(0,6));o.value=b.id;select.append(o);}
+  if(benchmarkActive)select.value=benchmarkActive;return x.benchmarks;
+ }catch(e){message('benchmark-status',e.message,true);return [];}
+}
+async function loadBenchmark(token=benchmarkToken){
+ if(!benchmarkActive||token!==benchmarkToken)return;
+ const id=benchmarkActive;
+ try{
+  const b=await api('/api/benchmarks/'+id);if(token!==benchmarkToken)return;benchmarkData=b;
+  const completed=b.cases.filter(c=>c.status==='completed').length,turns=b.report.cases.reduce((v,c)=>v+c.turns,0);
+  $('benchmark-progress').hidden=false;$('benchmark-progress').max=b.max_turns;$('benchmark-progress').value=turns;
+  message('benchmark-status',b.status.toUpperCase()+' · '+completed+'/'+b.cases.length+' campaigns · '+turns+'/'+b.max_turns+' turns'+(b.error?' · '+b.error:''),!!b.error);
+  $('benchmark-pause').hidden=!b.active||b.status==='pausing';$('benchmark-resume').hidden=b.active||b.status==='completed';$('benchmark-resume').disabled=b.busy;
+  $('benchmark-report').hidden=false;updateBenchmarkEstimate();
+  if(!$('benchmark-results').hidden)renderBenchmark(b);
+  if(benchmarkPoll)clearTimeout(benchmarkPoll);
+  if(b.active||b.busy)benchmarkPoll=setTimeout(()=>loadBenchmark(token),1000);
+  else {await listBenchmarks();await listCampaigns();if(activeId)await loadSnapshot();}
+ }catch(e){message('benchmark-status',e.message,true);}
+}
+function openBenchmark(id){
+ if(benchmarkPoll)clearTimeout(benchmarkPoll);benchmarkActive=id;benchmarkData=null;const token=++benchmarkToken;
+ if(id){try{localStorage.setItem('dungeon-benchmark',id);}catch(_){}loadBenchmark(token);}
+ else{$('benchmark-progress').hidden=true;$('benchmark-pause').hidden=true;$('benchmark-resume').hidden=true;$('benchmark-report').hidden=true;message('benchmark-status','');updateBenchmarkEstimate();}
+}
+$('benchmark-saved').onchange=e=>openBenchmark(e.target.value);
+$('benchmark-start').onclick=async()=>{
+ if(!chosen.size||!benchmarkCatalog)return;
+ const requestedMode=$('mode').value;
+ if(requestedMode==='live'&&!window.confirm('Run the selected local models through the scripted suite? This may take a long time. Images are disabled. Pause after any shared turn.'))return;
+ $('benchmark-start').disabled=true;message('benchmark-status','Creating benchmark…');
+ try{const r=await api('/api/benchmarks','POST',{suite:$('benchmark-suite').value,seed_count:Number($('benchmark-seeds').value),mode:requestedMode,models:[...chosen],concurrency:Number($('concurrency').value)});openBenchmark(r.id);await listBenchmarks();}
+ catch(e){message('benchmark-status',e.message,true);updateBenchmarkEstimate();}
+};
+async function benchmarkCommand(command){
+ if(!benchmarkActive)return;
+ try{await api('/api/benchmarks/'+benchmarkActive+'/'+command,'POST',{});await loadBenchmark();}
+ catch(e){message('benchmark-status',e.message,true);}
+}
+$('benchmark-pause').onclick=()=>benchmarkCommand('pause');$('benchmark-resume').onclick=()=>benchmarkCommand('resume');
+function renderBenchmark(b){
+ $('benchmark-title').textContent=b.suite.toUpperCase()+' · '+b.mode.toUpperCase()+' · '+b.status;
+ $('benchmark-cases').textContent=b.cases.filter(c=>c.status==='completed').length+' / '+b.cases.length;
+ $('benchmark-turns').textContent=b.report.cases.reduce((v,c)=>v+c.turns,0)+' / '+b.max_turns;
+ $('benchmark-requests').textContent=b.report.rows.reduce((v,r)=>v+r.attempted,0)+' / '+b.max_requests;
+ $('benchmark-notice').textContent=b.report.notice;
+ const table=el('table'),head=el('thead'),tr=el('tr');for(const h of ['Model','Requests','Valid JSON','Accepted events','Rejected events','Invalid / errors','Mean latency','Human mean'])tr.append(el('th',h));head.append(tr);table.append(head);
+ const body=el('tbody');for(const r of b.report.rows){const row=el('tr');for(const v of [catalog[r.model]||r.model,r.attempted,r.json_validity_rate===null?'—':(r.json_validity_rate*100).toFixed(1)+'%',r.accepted_events,r.rejected_events,r.invalid_outputs+' / '+r.inference_errors,r.mean_latency_seconds===null?'—':r.mean_latency_seconds.toFixed(3)+' s',r.mean_human_rating===null?'—':r.mean_human_rating.toFixed(2)])row.append(el('td',v));body.append(row);}table.append(body);$('benchmark-table').replaceChildren(table);
+ const list=$('benchmark-case-list');list.replaceChildren();for(const c of b.cases){const card=el('div','','benchmark-case');const text=el('div');text.append(el('strong',c.scenario.title+' · seed '+c.seed),el('p',c.status+' · '+c.completed_turns+'/'+c.scenario.actions.length+' turns','muted'));card.append(text);if(b.report.cases.some(r=>r.campaign_id===c.campaign_id)){const button=el('button','Open campaign','quiet');button.type='button';button.onclick=()=>{$('benchmark-results').hidden=true;openCampaign(c.campaign_id);};card.append(button);}list.append(card);}
+}
+$('benchmark-report').onclick=()=>{if(benchmarkData){$('benchmark-results').hidden=false;renderBenchmark(benchmarkData);$('benchmark-results').scrollIntoView({block:'start'});}};
+$('benchmark-close').onclick=()=>{$('benchmark-results').hidden=true;};
+$('benchmark-csv').onclick=()=>{if(!benchmarkActive)return;const a=el('a');a.href='/api/benchmarks/'+benchmarkActive+'/report.csv';a.download='dungeon-benchmark-'+benchmarkActive+'.csv';document.body.append(a);a.click();a.remove();};
+$('benchmark-json').onclick=()=>{if(!benchmarkData)return;const a=el('a');const url=URL.createObjectURL(new Blob([JSON.stringify(benchmarkData,null,2)],{type:'application/json'}));a.href=url;a.download='dungeon-benchmark-'+benchmarkActive+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);};
+async function initializeBenchmarks(){
+ try{benchmarkCatalog=await api('/api/benchmark-suites');updateBenchmarkEstimate();const rows=await listBenchmarks();let last=null;try{last=localStorage.getItem('dungeon-benchmark');}catch(_){}const running=rows.find(b=>b.status==='running'||b.status==='pausing');if(running)openBenchmark(running.id);else if(rows.some(b=>b.id===last))openBenchmark(last);}
+ catch(e){message('benchmark-status',e.message,true);}
+}
 function stopPoll(){if(poll!==null){clearTimeout(poll);poll=null;}}
 async function openCampaign(id){
  stopPoll();activeId=id;current=null;historyOpen=false;$('toggle-history').textContent='Show full history';$('toggle-history').setAttribute('aria-pressed','false');
@@ -296,4 +364,4 @@ async function loadResearch(){
 }
 $('reveal-research').onclick=()=>{const opening=$('research-summary').hidden;$('research-summary').hidden=!opening;$('reveal-research').textContent=opening?'Hide model comparison':'Show model comparison';if(opening){if(!$('review-panel').hidden){$('review-panel').hidden=true;$('review-toggle').textContent='Open blind review';setBlindUI(false);}loadResearch();}};
 $('export-research').onclick=()=>{if(!activeId)return;const a=el('a');a.href='/api/campaigns/'+activeId+'/research.csv';a.download='dungeon-research-'+activeId+'.csv';document.body.append(a);a.click();a.remove();};
-(async()=>{refreshImageStatus();await refreshStatus(true);const campaigns=await listCampaigns();let last=null;try{last=localStorage.getItem('dungeon-active');}catch(_){}if(campaigns.some(c=>c.id===last))await openCampaign(last);})();
+(async()=>{refreshImageStatus();await refreshStatus(true);await initializeBenchmarks();const campaigns=await listCampaigns();let last=null;try{last=localStorage.getItem('dungeon-active');}catch(_){}if(campaigns.some(c=>c.id===last))await openCampaign(last);})();

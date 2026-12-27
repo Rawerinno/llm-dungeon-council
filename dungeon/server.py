@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from . import __version__, engine, ollama, world, combat, research
 from .art import ArtManager
+from .benchmark import BenchmarkManager, catalog as benchmark_catalog
 from .campaigns import Manager
 from .store import Store
 
@@ -20,11 +21,13 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/art/rowan.webp": ("art/rowan.webp", "image/webp")}
 CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn)?$")
 ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|stop))?$")
+BENCHMARK = re.compile(r"^/api/benchmarks/([0-9a-f]{32})(?:/(pause|resume|report.csv))?$")
 RESEARCH = re.compile(r"^/api/campaigns/([0-9a-f]{32})/(review|research|research.csv)$")
 EVENT_ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art/event/([0-5])/([1-9][0-9]{0,2})$")
 
 def handler_for(manager, status=ollama.status, launch_token=None, art_generator=None, art_probe=None):
     art = ArtManager(manager, art_generator, probe=art_probe) if art_generator else ArtManager(manager, probe=art_probe)
+    bench = BenchmarkManager(manager)
     class Handler(BaseHTTPRequestHandler):
         server_version = "DungeonCouncil/" + __version__
         def log_message(self, fmt, *args):
@@ -88,6 +91,16 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                                           "ollama": status(), "rules": combat.RULES_VERSION, "archetypes": world.ARCHETYPES, "default_character": world.character({}), "default_quest": world.DEFAULT_QUEST,
                                           "default_scenario": engine.DEFAULT_SCENARIO,
                                           "default_title": engine.DEFAULT_TITLE, "default_location": engine.DEFAULT_LOCATION})
+            if path == "/api/benchmark-suites":
+                return self.respond(200,benchmark_catalog())
+            if path == "/api/benchmarks":
+                return self.respond(200,{"benchmarks":bench.list()})
+            if match := BENCHMARK.fullmatch(path):
+                if match.group(2) in (None,"report.csv"):
+                    b=bench.snapshot(match.group(1))
+                    if b is None:return self.error(404,"Benchmark not found.")
+                    if match.group(2)=="report.csv":return self.respond(200,bench.csv(b),"text/csv; charset=utf-8")
+                    return self.respond(200,b)
             if path == "/api/art/status":
                 return self.respond(200, art.probe())
             if match := EVENT_ART.fullmatch(path):
@@ -129,6 +142,13 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                 return
             path = urlsplit(self.path).path
             try:
+                if path == "/api/benchmarks":
+                    return self.respond(202,{"id":bench.create(self.read_body())})
+                if match := BENCHMARK.fullmatch(path):
+                    if match.group(2) in ("pause","resume"):
+                        self.read_body()
+                        (bench.stop if match.group(2)=="pause" else bench.resume)(match.group(1))
+                        return self.respond(202,{"status":"accepted"})
                 if path == "/api/campaigns":
                     campaign = manager.create(self.read_body())
                     if campaign["illustrations"]["auto_start"]:

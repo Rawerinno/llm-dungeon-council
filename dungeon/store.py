@@ -11,6 +11,7 @@ class Store:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("CREATE TABLE IF NOT EXISTS campaigns (id TEXT PRIMARY KEY, title TEXT NOT NULL, updated TEXT NOT NULL, body TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS benchmarks (id TEXT PRIMARY KEY, updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, body TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS ratings (campaign_id TEXT NOT NULL, model TEXT NOT NULL, turn INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(campaign_id, model, turn))")
     @contextmanager
     def connect(self):
@@ -47,3 +48,18 @@ class Store:
         with self.connect() as db:
             db.execute("INSERT INTO ratings(campaign_id,model,turn,body) VALUES(?,?,?,?) ON CONFLICT(campaign_id,model,turn) DO UPDATE SET body=excluded.body",
                        (ident, rating["model"],rating["turn"],json.dumps(rating,ensure_ascii=False)))
+
+    def create_benchmark(self,b):
+        with self.connect() as db:
+            db.execute("INSERT INTO benchmarks(id,body) VALUES(?,?)",(b["id"],json.dumps(b,ensure_ascii=False)))
+    def get_benchmark(self,ident):
+        with self.connect() as db:
+            row=db.execute("SELECT body FROM benchmarks WHERE id=?",(ident,)).fetchone()
+            return json.loads(row[0]) if row else None
+    def save_benchmark(self,b):
+        with self.connect() as db:
+            db.execute("UPDATE benchmarks SET body=?,updated=CURRENT_TIMESTAMP WHERE id=?",(json.dumps(b,ensure_ascii=False),b["id"]))
+    def list_benchmarks(self):
+        with self.connect() as db:
+            rows=db.execute("SELECT body FROM benchmarks ORDER BY updated DESC").fetchall()
+        return [{k:b[k] for k in ("id","suite","mode","status","seed_count","models","max_requests")} for b in (json.loads(row[0]) for row in rows)]

@@ -11,7 +11,7 @@
 <body>
   <main class="shell">
     <header class="masthead">
-      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p>Local RPG model laboratory <span class="version">v0.5.0</span></p></div></div>
+      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p>Local RPG model laboratory <span class="version">v0.6.0</span></p></div></div>
       <div class="connection"><p id="connection" role="status">Checking Ollama…</p><button id="refresh-status" class="quiet" type="button">Refresh</button></div>
     </header>
     <div class="layout">
@@ -69,6 +69,16 @@
             <p id="create-status" class="status" role="status"></p>
           </form>
         </section>
+        <section class="panel benchmark-panel">
+          <h2>Automated benchmark</h2>
+          <p class="muted">Runs fixed scenarios and shared actions, using the selected Game Masters, inference mode and concurrency. Images are disabled.</p>
+          <label for="benchmark-suite">Scenario suite</label><select id="benchmark-suite"><option value="quick">Quick · 2 scenarios</option><option value="full">Full · 6 scenarios</option></select>
+          <label for="benchmark-seeds">Fixed seeds</label><select id="benchmark-seeds"><option value="1">1 · 11</option><option value="2">2 · 11, 23</option><option value="3">3 · 11, 23, 42</option></select>
+          <p id="benchmark-estimate" class="muted"></p><button id="benchmark-start" type="button" class="primary wide">Run benchmark</button>
+          <label for="benchmark-saved">Saved benchmarks</label><select id="benchmark-saved"><option value="">Select a benchmark</option></select>
+          <p id="benchmark-status" class="status" role="status"></p><progress id="benchmark-progress" max="1" value="0" aria-label="Benchmark committed turns" hidden></progress>
+          <div class="benchmark-controls"><button id="benchmark-pause" type="button" class="quiet" hidden>Pause after turn</button><button id="benchmark-resume" type="button" class="quiet" hidden>Resume</button><button id="benchmark-report" type="button" class="secondary" hidden>View results</button></div>
+        </section>
         <section class="panel"><div class="section-top"><h2>Saved campaigns</h2><button class="quiet" id="refresh-campaigns" type="button">Refresh</button></div><div id="campaigns" class="campaign-list"><p class="muted">No campaigns yet.</p></div></section>
         <details class="panel rules"><summary>Original rules</summary>
           <p>Start with 12 HP, 3 supplies, Lantern and Rope. The engine rolls the same seeded d20 for each branch on a shared turn.</p>
@@ -77,6 +87,11 @@
         </details>
       </aside>
       <section class="workspace" aria-label="Campaign workspace">
+        <section id="benchmark-results" class="panel benchmark-results" hidden>
+          <div class="section-top"><div><p class="eyebrow">Automated scenario suite</p><h2 id="benchmark-title"></h2></div><div class="benchmark-controls"><button id="benchmark-csv" class="quiet" type="button">Export CSV</button><button id="benchmark-json" class="quiet" type="button">Export JSON</button><button id="benchmark-close" class="secondary" type="button">Close</button></div></div>
+          <div class="benchmark-stats"><div><span class="muted">Campaigns completed</span><strong id="benchmark-cases"></strong></div><div><span class="muted">Shared turns committed</span><strong id="benchmark-turns"></strong></div><div><span class="muted">Model requests recorded</span><strong id="benchmark-requests"></strong></div></div>
+          <p id="benchmark-notice" class="muted"></p><div id="benchmark-table" class="table-wrap"></div><details class="scenario-details" open><summary>Scenario results</summary><div id="benchmark-case-list" class="benchmark-case-list"></div></details>
+        </section>
         <section id="empty" class="panel empty"><img class="empty-art" src="/art/briar-crossing.webp" alt="Misty lantern-lit village in original fantasy artwork">
           <div class="empty-mark" aria-hidden="true">✦</div>
           <h2>A world awaits its Game Masters.</h2>

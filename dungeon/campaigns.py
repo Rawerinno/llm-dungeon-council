@@ -109,11 +109,15 @@ class Manager:
         self.lock = threading.Lock()
         self.pending = None
         self.art_pending = None
+        self.batch_owner = None
         self.last_errors = {}
         self.on_turn_saved = None
-    def create(self, payload):
+    def create(self, payload, benchmark_ref=None):
         env = self.status() if isinstance(payload, dict) and payload.get("mode") == "live" else None
         c = create(payload, env)
+        if benchmark_ref is not None:
+            c["id"] = benchmark_ref["campaign_id"]
+            c["benchmark"] = {k:v for k,v in benchmark_ref.items() if k != "campaign_id"}
         self.store.create(c)
         return c
     def snapshot(self, ident):
@@ -124,9 +128,11 @@ class Manager:
             pending = copy.deepcopy(self.pending) if self.pending and self.pending["campaign"] == ident else None
             error = self.last_errors.get(ident)
         return {"campaign": c, "pending": pending, "last_error": error, "metrics": metrics(c)}
-    def start(self, ident, payload):
+    def start(self, ident, payload, batch_id=None):
         action = validate_action(payload)
         with self.lock:
+            if self.batch_owner and self.batch_owner != batch_id:
+                raise ValueError("A benchmark is running. Pause it before taking a manual turn.")
             if self.pending or self.art_pending:
                 raise ValueError("A shared turn or image job is already running. Wait for it to finish.")
             campaign = self.store.get(ident)

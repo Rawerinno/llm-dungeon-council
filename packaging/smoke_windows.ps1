@@ -31,6 +31,8 @@ try {
     $created = Invoke-RestMethod "$origin/api/campaigns" -Method Post -ContentType 'application/json' -Body $payload
     $id = $created.campaign.id
     if ($created.campaign.rules -ne "lantern-rules-v3" -or $created.campaign.character.name -ne "Rowan") { throw "Missing v3 campaign character." }
+    $suites = Invoke-RestMethod "$origin/api/benchmark-suites" -TimeoutSec 5
+    if ($suites.suites.full.Count -ne 6) { throw "Missing benchmark scenarios." }
     $imageStatus = Invoke-RestMethod "$origin/api/art/status" -TimeoutSec 5
     if ($null -eq $imageStatus.ready) { throw 'Missing image API status.' }
     $action = @{ kind='investigate'; text='Inspect the gate'; expected_turn=0 } | ConvertTo-Json
