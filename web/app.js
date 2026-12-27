@@ -231,9 +231,24 @@ async function loadSnapshot(token=selectionToken){
 }
 
 function bar(value,max,cls=''){const p=el('progress','',cls);p.max=max;p.value=value;p.setAttribute('aria-label',cls||'Progress');return p;}
-function artwork(id,url){const img=$(id),frame=$(id+'-frame');img.hidden=!url;frame.hidden=!url;if(url){if(img.getAttribute('src')!==url)img.src=url;}else img.removeAttribute('src');}
+function artRatio(frame,size){
+ const w=size?.[0],h=size?.[1];
+ if(Number.isFinite(w)&&Number.isFinite(h)&&w>0&&h>0){frame.style.setProperty('--art-ratio',String(w/h));}
+ else frame.style.removeProperty('--art-ratio');
+}
+function fitArtwork(frame,img,size){
+ artRatio(frame,size);
+ // The decoded image is authoritative, including old archives without size metadata.
+ img.onload=()=>artRatio(frame,[img.naturalWidth,img.naturalHeight]);
+ if(img.complete&&img.naturalWidth>0)artRatio(frame,[img.naturalWidth,img.naturalHeight]);
+}
+function artwork(id,url,size){
+ const img=$(id),frame=$(id+'-frame');img.hidden=!url;frame.hidden=!url;
+ if(url){if(img.getAttribute('src')!==url){img.src=url;fitArtwork(frame,img,size);}}
+ else{img.removeAttribute('src');artRatio(frame,null);}
+}
 function eventArtUrl(c,e){return '/api/campaigns/'+c.id+'/art/event/'+e.index+'/'+e.turn+(e.role==='action'?'/action':'');}
-function eventFigure(c,e){const fig=el('figure','','event-art'),img=el('img');img.loading='lazy';img.src=eventArtUrl(c,e);img.alt=e.role==='action'?'Your action':'GM response';fig.append(img,el('figcaption',img.alt));return fig;}
+function eventFigure(c,e){const fig=el('figure','','event-art'),img=el('img');img.loading='lazy';img.src=eventArtUrl(c,e);fitArtwork(fig,img,e.size);img.alt=e.role==='action'?'Your action':'GM response';fig.append(img,el('figcaption',img.alt));return fig;}
 
 const stats=[['wits','✧','Wits','investigate'],['presence','♧','Presence','talk'],['agility','➶','Agility','travel'],['might','⚔','Might','challenge']];
 function formatDuration(seconds){
@@ -302,10 +317,10 @@ function renderHero(c,art,pending){
  const latest=branchArt.length?Math.max(...branchArt.map(e=>e.turn)):0;
  const actionArt=branchArt.find(e=>e.turn===latest&&e.role==='action');
  const currentScene=branchArt.find(e=>e.turn===latest&&e.role!=='action');
- artwork('action-art',actionArt?eventArtUrl(c,actionArt):null);
- artwork('scene-art',currentScene?eventArtUrl(c,currentScene):!latest&&local?base+'world?generation='+art.manifest.generation:null);
+ artwork('action-art',actionArt?eventArtUrl(c,actionArt):null,actionArt?.size);
+ artwork('scene-art',currentScene?eventArtUrl(c,currentScene):!latest&&local?base+'world?generation='+art.manifest.generation:null,currentScene?.size||art?.manifest?.world_size);
  $('scene-art-label').textContent=currentScene?'GM response':'World';
- artwork('portrait-art',local?base+'portrait?generation='+art.manifest.generation:null);
+ artwork('portrait-art',local?base+'portrait?generation='+art.manifest.generation:null,art?.manifest?.portrait_size);
  $('scene-art-frame').closest('.scene-visual').classList.toggle('no-art',$('scene-art-frame').hidden&&$('action-art-frame').hidden);
  $('portrait-art-frame').closest('.hero-panel').classList.toggle('no-art',!local);
  $('art-caption').textContent=local?'Generated locally · '+(art.manifest.provider==='local-openvino'?'OpenVINO':'WebUI')+(art.manifest.generation_seconds?' · '+(art.manifest.generation_seconds.world+art.manifest.generation_seconds.portrait).toFixed(1)+' s':''):art?.pending?'Creating artwork…':mode==='performance'?'Automatic art off':'No artwork yet';
@@ -525,7 +540,7 @@ function render(snapshot){
   const recentArt=(snapshot.art?.events||[]).filter(e=>e.model===id&&e.role!=='action').sort((a,b)=>b.turn-a.turn)[0];
   const picture=recentArt?'/api/campaigns/'+c.id+'/art/event/'+recentArt.index+'/'+recentArt.turn:(snapshot.art?.manifest?'/api/campaigns/'+c.id+'/art/world?generation='+snapshot.art.manifest.generation:null);
   if(picture&&c.models.length>1){
-   const artFrame=el('figure','','branch-scene'),image=el('img');image.loading='lazy';image.src=picture;image.alt=recentArt?'Illustrated scene, turn '+recentArt.turn:'Opening scene';
+   const artFrame=el('figure','','branch-scene'),image=el('img');image.loading='lazy';image.src=picture;fitArtwork(artFrame,image,recentArt?.size||snapshot.art?.manifest?.world_size);image.alt=recentArt?'Illustrated scene, turn '+recentArt.turn:'Opening scene';
    artFrame.append(image,el('figcaption',recentArt?'Turn '+recentArt.turn+' · '+recentArt.location+(recentArt.turn<c.turn?' · previous illustration':'')+(typeof recentArt.generation_seconds==='number'?' · '+recentArt.generation_seconds.toFixed(1)+' s':''):'Opening world illustration'));card.append(artFrame);
   }
   const state=el('div','','branch-state'),nums=el('div','','state-grid');

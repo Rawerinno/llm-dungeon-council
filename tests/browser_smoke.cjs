@@ -7,7 +7,9 @@ const assert=require('node:assert/strict');
 const http=require('node:http');
 const imageCalls=[];
 const png='iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGMwTptJU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAKbkyD3xKY9xAAAAAElFTkSuQmCC';
-const imageServer=http.createServer((req,res)=>{res.setHeader('Content-Type','application/json');if(req.url==='/sdapi/v1/sd-models'){res.end(JSON.stringify([{title:'Mock checkpoint'}]));return;}if(req.url==='/sdapi/v1/txt2img'&&req.method==='POST'){let data='';req.on('data',d=>data+=d);req.on('end',()=>{imageCalls.push(JSON.parse(data));res.end(JSON.stringify({images:[png]}));});return;}res.statusCode=404;res.end('{}');});
+const pngWide='iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAAC2bqvFAAAAVElEQVR4nO3PQQ0AIBDAsFOHAv74d4EIHg3JkgnoZp39dcMFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaMFjF6VjwXn5O3VOAAAAAElFTkSuQmCC';
+const pngTall='iVBORw0KGgoAAAANSUhEUgAAACAAAAAwCAIAAAD/zu84AAAAMElEQVR4nO3NMQ0AAAgDsKlDAT/+XaCCg6RJ/6amT0UgEAgEAoFAIBAIBAKBQPApWOpc1kxkxA74AAAAAElFTkSuQmCC';
+const imageServer=http.createServer((req,res)=>{res.setHeader('Content-Type','application/json');if(req.url==='/sdapi/v1/sd-models'){res.end(JSON.stringify([{title:'Mock checkpoint'}]));return;}if(req.url==='/sdapi/v1/txt2img'&&req.method==='POST'){let data='';req.on('data',d=>data+=d);req.on('end',()=>{const p=JSON.parse(data);imageCalls.push(p);res.end(JSON.stringify({images:[p.width>p.height?pngWide:p.width<p.height?pngTall:png]}));});return;}res.statusCode=404;res.end('{}');});
 const intelCalls=[];
 let intelProgress=null;
 const intelServer=http.createServer((req,res)=>{
@@ -28,6 +30,26 @@ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'dungeon-smoke-'));
 const port=18766,origin='http://127.0.0.1:'+port;
 const server=spawn(process.env.PYTHON||'python',['-m','dungeon.server','--port',String(port),'--data',path.join(temp,'test.sqlite3')],{cwd:ROOT,stdio:['ignore','pipe','pipe']});
 const ollama=spawn(process.env.PYTHON||"python",["tests/mock_ollama.py"],{cwd:ROOT,stdio:"ignore"});
+// The actual image box must have the same aspect ratio as its decoded file,
+ // not just object-fit:contain inside an incorrectly sized rectangle.
+async function assertArtworkFits(locator,ratio){
+ const info=await locator.evaluate(async img=>{
+  await img.decode();
+  const r=img.getBoundingClientRect(),frame=img.parentElement.getBoundingClientRect();
+  const css=getComputedStyle(img.parentElement);
+  return {w:r.width,h:r.height,frameWidth:frame.width,natural:img.naturalWidth/img.naturalHeight,
+   borders:parseFloat(css.borderLeftWidth)+parseFloat(css.borderRightWidth),ratio:parseFloat(css.getPropertyValue('--art-ratio'))};
+ });
+ assert.ok(info.w>0&&info.h>0,JSON.stringify(info));
+ assert.ok(Math.abs(info.natural-ratio)<.005,JSON.stringify(info));
+ assert.ok(Math.abs(info.w/info.h-ratio)<.02,JSON.stringify(info));
+ assert.ok(Math.abs(info.frameWidth-info.borders-info.w)<1.5,JSON.stringify(info));
+ assert.ok(Math.abs(info.ratio-ratio)<.005,JSON.stringify(info));
+}
+async function assertNoOverflow(page){
+ const overflow=await page.locator('html').evaluate(n=>n.scrollWidth>n.clientWidth+1);
+ assert.equal(overflow,false);
+}
 let browser;
 (async()=>{
  try{
@@ -151,6 +173,8 @@ let browser;
   await page.locator('#art-caption').filter({hasText:/Generated locally/}).waitFor();
   await page.locator('#scene-art').evaluate(n=>n.decode());
   await page.locator('#portrait-art').evaluate(n=>n.decode());
+  await assertArtworkFits(page.locator('#scene-art'),16/9);
+  await assertArtworkFits(page.locator('#portrait-art'),2/3);
   assert.equal(imageCalls.length,2);
   assert.match(imageCalls[0].prompt,/glass city above a frozen ocean/);
   assert.match(imageCalls[1].prompt,/silver raincoat/);
@@ -172,6 +196,9 @@ let browser;
   await page.locator('#send').click();
   await page.locator('#scene-art[src*="/art/event/0/2"]').waitFor();
   assert.equal(imageCalls.length,4);
+  await page.locator('#toggle-history').click();
+  await assertArtworkFits(page.locator('.event-art img').first(),16/9);
+  await page.locator('#toggle-history').click();
   await page.locator('#nav-research').click();
   await page.locator('#memory-check:enabled').waitFor();
   await page.locator('#memory-check').click();
@@ -223,6 +250,16 @@ let browser;
   await page.locator('#art-caption').filter({hasText:/OpenVINO/}).waitFor();
   assert.equal(intelCalls.length,2);
   assert.equal(intelCalls[0].steps,4);assert.equal(intelCalls[0].width,512);
+  await page.setViewportSize({width:1440,height:757});
+  await assertArtworkFits(page.locator('#scene-art'),1);
+  await assertArtworkFits(page.locator('#portrait-art'),1);
+  await assertNoOverflow(page);
+  await page.screenshot({path:path.join(ROOT,'test-artifacts','dungeon-square-opening-fit.png'),fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  await assertArtworkFits(page.locator('#scene-art'),1);
+  await assertArtworkFits(page.locator('#portrait-art'),1);
+  await assertNoOverflow(page);
+  await page.setViewportSize({width:1440,height:1000});
   assert.equal(await page.locator('#branch-focus').isVisible(),false);
   
   await page.locator('#action-text').fill('Cross the bridge.');
@@ -246,6 +283,14 @@ let browser;
   assert.doesNotMatch(intelCalls[2].prompt,/lantern casts a warm glow/);
   assert.match(intelCalls[3].prompt,/lantern casts a warm glow/);
   assert.equal(await page.locator('#scene-art').evaluate(n=>getComputedStyle(n).objectFit),'contain');
+  for(const viewport of [{width:1440,height:757},{width:1024,height:600},{width:390,height:844}]){
+   await page.setViewportSize(viewport);
+   await assertArtworkFits(page.locator('#action-art'),1);
+   await assertArtworkFits(page.locator('#scene-art'),1);
+   await assertArtworkFits(page.locator('#portrait-art'),1);
+   await assertNoOverflow(page);
+  }
+  await page.setViewportSize({width:1440,height:1000});
   await page.screenshot({path:path.join(ROOT,'test-artifacts','dungeon-polished-adventure.png'),fullPage:true});
   const legacy=await fetch(origin+'/api/campaigns',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'Legacy comparison',scenario:'A quiet forest.',location:'Gate',models:['llama3.2:3b','qwen3:4b'],mode:'live',seed:42,concurrency:1,illustrations:{mode:'performance'}})});
   assert.equal(legacy.status,201);
