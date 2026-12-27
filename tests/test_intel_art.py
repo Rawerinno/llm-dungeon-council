@@ -2,7 +2,6 @@ import base64
 import http.client
 import importlib.util
 import json
-import re
 import tempfile
 import threading
 import time
@@ -28,10 +27,9 @@ class IntelArtTests(unittest.TestCase):
 
     def test_setup_embeds_exact_service(self):
         script=(ROOT/"web"/"Intel-Image-Setup.cmd").read_text()
-        chunks=re.findall(r"^echo ([A-Za-z0-9+/=]{100,})$",script,re.M)
         # the last base64 chunk can be shorter
         block=script.split("( \n",1)[1].split(") > server.b64",1)[0]
-        self.assertEqual(base64.b64decode("".join(l[5:] for l in block.splitlines() if l.startswith("echo "))), (ROOT/"web"/"intel_image_server.py").read_bytes())
+        self.assertEqual(base64.b64decode("".join(l[5:] for l in block.splitlines() if l.startswith("echo "))), (ROOT/"web"/"intel_image_server.py").read_bytes().replace(b"\r\n",b"\n"))
 
     def test_profiles_and_legacy(self):
         for profile,size,steps in [("ultra",384,2),("turbo",512,4),("cinematic",640,8)]:
