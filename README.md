@@ -1,4 +1,4 @@
-# LLM Dungeon Council · v0.8.0
+# LLM Dungeon Council · v0.8.1
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
 
@@ -99,6 +99,12 @@ The default engine is **Intel OpenVINO** with Turbo quality (512×512, 4 denoisi
 2. Run the helper and approve its installation. It uses Python 3.10 from the Windows Python Launcher, creates a separate venv under `%LOCALAPPDATA%\LLMDungeonCouncil\image-intel`, installs OpenVINO GenAI and downloads the named public model from Hugging Face. Several GB of download and disk storage are needed. It never removes the existing WebUI and does not install CUDA/PyTorch. The helper does not need admin rights.
 3. Keep the helper console open. When it prints the API address on port 7861, click **Check connection**, which shows the chosen device. GPU is selected if OpenVINO reports it available; if initial GPU compilation fails the service falls back to CPU. First image includes model compilation, later calls keep the pipeline loaded. CPU fallback may be slow. The individual device must be tested on actual hardware.
 4. After the first installation, the EXE attempts to start the installed service at launch, without ever installing dependencies or downloading models automatically. If it does not start, launch the helper again or inspect `image-intel\service.log`. There is no need to run the old WebUI simultaneously. An already-running companion is reused. `--no-image` prevents auto-start for controlled benchmarks.
+
+### Live image monitor (v0.8.1)
+
+Under the scene illustration controls, the live monitor shows the active image, completed images, the current denoising step and percentage, elapsed time, estimated **remaining denoising time**, and the current/next queued images. Compilation and final decoding are separate phases with no invented completion percentage or ETA; estimates will vary by hardware and warm-up. Intel image generation uses actual GenAI callbacks. The Windows GPU metric is the busiest GPU engine attributed to the image service process, not total GPU utilization; RAM is system-wide used/total. Counters unavailable on a particular Windows configuration are shown as unavailable. Legacy WebUI reports its own sampling progress and ETA if available; GPU/RAM are not provided by its API.
+
+**Upgrade from v0.8.0:** close the old Intel setup console (and the old Dungeon Council), then start the new EXE. The launcher updates only the dedicated companion Python script, keeping the installed venv and weights. If an old companion is still running, close it and restart the EXE; alternatively run the updated Intel setup helper (the model-ready marker prevents redownloading weights). Existing campaigns are unaffected. Step telemetry is verified with HTTP and browser fixtures; actual GPU performance/counter availability must be tested on Windows hardware.
 
 Legacy WebUI users can select **Existing Stable Diffusion WebUI**, launch their existing service with `--api --port 7860`, and select a checkpoint. The legacy setup helper fixes the old origin check and uses a compatible CLIP build constraint and the maintainer's [replacement Stable Diffusion repository](https://github.com/AUTOMATIC1111/stable-diffusion-webui/discussions/17212). It is mainly for NVIDIA hardware. Both image engines bind only to loopback. No image prompt is transmitted to an external inference service.
 
