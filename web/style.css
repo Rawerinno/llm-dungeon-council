@@ -117,3 +117,8 @@ input,textarea,select{font-size:14px;padding:11px;line-height:1.4;border-color:#
 .scene-column .scene-visual .scene-image-link img{max-height:500px;min-height:0}
 @media(max-width:850px){.campaign-top{grid-template-columns:1fr;gap:12px}.character-column{padding:12px 0 0;border-left:0;border-top:1px solid var(--line);grid-template-columns:1fr}.character-column .hero-panel:not(.no-art){display:grid;grid-template-columns:100px minmax(0,1fr)}.character-column .hero-panel .portrait-link img{height:100%;max-height:190px}.character-column .hero-attributes{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:520px){.character-column .hero-panel:not(.no-art){grid-template-columns:80px minmax(0,1fr)}.character-column .hero-attributes{grid-template-columns:repeat(2,minmax(0,1fr))}.character-column .stats-strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Keep long campaign titles, queue labels and mobile navigation inside the viewport. */
+.sidebar,.saved-panel,.campaign-list,.nav-panel,.campaign-top,.scene-column,.character-column,.art-monitor,.art-monitor-head>div,.art-monitor-queue,.scene-buttons,.branch-heading,.branch-details,.turn-details{min-width:0;max-width:100%}
+.art-monitor-head>div,.art-monitor-queue summary,.scene-tools p,.saved-panel .saved,.branch-heading h2{overflow-wrap:anywhere}
+.art-monitor{grid-template-columns:minmax(0,1fr)}
+@media(max-width:720px){.layout,.sidebar{grid-template-columns:minmax(0,1fr)}.saved-panel{overflow:hidden}.saved-panel .campaign-list{width:100%;max-width:100%;min-width:0;overflow-x:auto}.art-monitor-head{flex-wrap:wrap}.scene-buttons{width:100%;flex-wrap:wrap}.character-column{grid-template-columns:minmax(0,1fr)}.branch-state{gap:10px}.art-monitor-queue summary strong{white-space:normal}}
