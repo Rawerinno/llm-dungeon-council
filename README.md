@@ -1,4 +1,4 @@
-# LLM Dungeon Council · v0.4.0
+# LLM Dungeon Council · v0.5.0
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
 
@@ -121,9 +121,15 @@ A failed/invalid model response is recorded as no valid narration; mechanical co
 
 For first comparisons, freeze the scenario, starting location, seed, model tags/digests, inference settings and sequence of player actions. Record actual hardware, Ollama version and concurrency. The shared input remains identical across branches, but their worlds diverge; after divergence an action may fit one narrative better than another. This is a meaningful interactive test but not a controlled claim of equal narrative difficulty. Repeat with multiple scenarios and seeds.
 
-The dashboard currently reports *mechanical output diagnostics*: attempts, valid structured JSON, rejected explicit state proposals, malformed outputs, inference failures, accepted events and mean request latency. These are not creativity, narrative quality, safety or general reasoning scores. Demo timings and outputs are not model measurements. No automatic creativity score, model-voted Game Master or automated benchmark runner has been implemented yet. Persistent NPCs, quests and engine-controlled encounters are available.
+The dashboard currently reports *mechanical output diagnostics*: attempts, valid structured JSON, rejected explicit state proposals, malformed outputs, inference failures, accepted events and mean request latency. These are not creativity, narrative quality, safety or general reasoning scores. Demo timings and outputs are not model measurements. No automatic creativity score, model-voted Game Master or automated benchmark runner has been implemented yet. Human assessments are now supported. Persistent NPCs, quests and engine-controlled encounters are available.
 
 Upcoming work: scripted scenario/action suites, objective memory probes, richer rules, independent human ratings, longer sessions and a cost/quality analysis.
+
+### Human evaluation and research export (v0.5)
+
+Open **Human evaluation → Open blind review**, select a completed turn, and score each eligible response from 1 to 5 on narrative coherence, player agency, creativity, rule fidelity and world continuity. The response order is deterministically pseudorandomized per campaign/turn; model labels are hidden in this view. This is not a fully blinded experiment if you have already seen the model-labelled branches or recognize writing styles. The rubric, recent context, mechanical outcome and accepted event are visible. Malformed/inference-error/skipped responses are not rateable; explicit rule violations are rateable and should be judged accordingly. Ratings persist separately in SQLite with one score per model/turn; saving again updates the existing evaluation.
+
+**Show model comparison** displays mean human ratings, rating coverage, structured output validity, explicit event acceptance and latency. It does not claim statistical significance or rank models by a synthetic creativity score. **Export research CSV** contains per-model aggregates, token counts where provided, completion counts and rating dimensions; JSON exports preserve individual scores, notes, mode and raw turns. Demo results must not be used as live model performance. For meaningful analysis use balanced rating coverage across models, independent raters or separately saved campaign replicas, fixed scenarios and seeds, and report missing or invalid responses.
 
 ## Persistence and local privacy
 

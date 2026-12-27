@@ -11,7 +11,7 @@
 <body>
   <main class="shell">
     <header class="masthead">
-      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p>Local RPG model laboratory <span class="version">v0.4.0</span></p></div></div>
+      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p>Local RPG model laboratory <span class="version">v0.5.0</span></p></div></div>
       <div class="connection"><p id="connection" role="status">Checking Ollama…</p><button id="refresh-status" class="quiet" type="button">Refresh</button></div>
     </header>
     <div class="layout">
@@ -102,6 +102,16 @@
           </form>
           <div class="section-top branch-heading"><h2>Parallel adventures</h2><button class="quiet" id="toggle-history" type="button" aria-pressed="false">Show full history</button></div>
           <div id="branches" class="branch-grid" aria-live="polite"></div>
+          <section class="panel research-panel">
+            <div class="section-top"><h2>Human evaluation</h2><button id="review-toggle" class="secondary" type="button">Open blind review</button></div>
+            <p class="muted">Rate responses with model labels hidden. Human ratings and mechanical diagnostics are separate measurements.</p>
+            <div id="review-panel" hidden>
+              <div class="review-controls"><label for="review-turn">Completed turn</label><select id="review-turn"></select><button id="review-load" class="quiet" type="button">Load turn</button></div>
+              <p id="review-action" class="muted"></p><p id="review-notice" class="muted"></p><div id="review-cards" class="review-grid"></div>
+            </div>
+            <div class="section-top research-actions"><button id="reveal-research" class="quiet" type="button">Show model comparison</button><button id="export-research" class="quiet" type="button">Export research CSV</button></div>
+            <p id="review-status" class="status" role="status"></p><div id="research-summary" hidden class="table-wrap"></div>
+          </section>
           <section class="panel metrics">
             <h2>Model diagnostics</h2>
             <p id="diagnostic-note" class="muted">Structured output, explicit event-validation failures and request timing. These are not scores of narrative quality.</p>
