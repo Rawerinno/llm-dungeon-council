@@ -7,6 +7,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from . import __version__, engine, ollama, world
+from .art import settings as illustration_settings
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -36,7 +37,7 @@ def create(payload, environment=None):
             raise ValueError("Install selected models first: " + ", ".join(missing))
     hero = world.character(payload)
     blueprint = world.blueprint(payload, scenario, location)
-    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": world.RULES_VERSION, "character": hero, "starting_world": blueprint,
+    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": world.RULES_VERSION, "character": hero, "starting_world": blueprint, "illustrations": illustration_settings(payload),
             "id": uuid.uuid4().hex, "title": title, "scenario": scenario, "mode": mode,
             "seed": seed, "concurrency": concurrency, "models": models, "environment": env,
             "inference_settings": {"temperature": 0.5, "context_tokens": 8192, "output_tokens": 640,
@@ -109,6 +110,7 @@ class Manager:
         self.pending = None
         self.art_pending = None
         self.last_errors = {}
+        self.on_turn_saved = None
     def create(self, payload):
         env = self.status() if isinstance(payload, dict) and payload.get("mode") == "live" else None
         c = create(payload, env)
@@ -161,6 +163,12 @@ class Manager:
                                         "wall_seconds": round(time.perf_counter()-started, 3)})
             campaign["updated"] = now()
             self.store.save(campaign, expected)
+            with self.lock:
+                if self.on_turn_saved:
+                    try:
+                        self.on_turn_saved(campaign)
+                    except Exception:
+                        pass  # Art is optional; the committed turn remains authoritative.
         except Exception:
             # Do not expose private prompt text, local paths or tracebacks to the browser.
             with self.lock:

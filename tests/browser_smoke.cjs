@@ -4,6 +4,10 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const assert=require('node:assert/strict');
+const http=require('node:http');
+const imageCalls=[];
+const png='iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGMwTptJU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAKbkyD3xKY9xAAAAAElFTkSuQmCC';
+const imageServer=http.createServer((req,res)=>{res.setHeader('Content-Type','application/json');if(req.url==='/sdapi/v1/sd-models'){res.end(JSON.stringify([{title:'Mock checkpoint'}]));return;}if(req.url==='/sdapi/v1/txt2img'&&req.method==='POST'){let data='';req.on('data',d=>data+=d);req.on('end',()=>{imageCalls.push(JSON.parse(data));res.end(JSON.stringify({images:[png]}));});return;}res.statusCode=404;res.end('{}');});
 const ROOT=path.resolve(__dirname,'..');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'dungeon-smoke-'));
 const port=18766,origin='http://127.0.0.1:'+port;
@@ -11,6 +15,7 @@ const server=spawn(process.env.PYTHON||'python',['-m','dungeon.server','--port',
 let browser;
 (async()=>{
  try{
+  await new Promise((resolve,reject)=>{imageServer.once('error',reject);imageServer.listen(7860,'127.0.0.1',resolve);});
   for(let i=0;i<80;i++){try{const r=await fetch(origin);if(r.ok)break;}catch(_){}if(i===79)throw Error('Server not ready');await new Promise(r=>setTimeout(r,150));}
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
   const page=await browser.newPage({viewport:{width:1440,height:1000},acceptDownloads:true});
@@ -18,6 +23,8 @@ let browser;
   await page.goto(origin);await page.locator('body.ready').waitFor();
   assert.equal(await page.locator('.model-toggle').count(),6);
   await page.locator('#select-all').click();
+  assert.equal(await page.locator('#auto-art').isChecked(),true);
+  await page.locator('#auto-art').uncheck();
   await page.locator('#create').click();
   await page.locator('#active').waitFor({state:'visible'});
   assert.equal(await page.locator('.branch-card').count(),6);
@@ -47,7 +54,33 @@ let browser;
   await page.setViewportSize({width:390,height:844});assert.equal(await page.locator('html').evaluate(node=>node.scrollWidth>node.clientWidth),false);
   fs.mkdirSync(path.join(ROOT,'test-artifacts'),{recursive:true});await page.screenshot({path:path.join(ROOT,'test-artifacts','dungeon-mobile-demo.png'),fullPage:true});
   await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:path.join(ROOT,'test-artifacts','dungeon-desktop-demo.png'),fullPage:true});
+  await page.locator('#select-none').click();
+  await page.locator('.model-toggle input').first().check();
+  await page.locator('#scenario').fill('A glass city above a frozen ocean.');
+  await page.locator('#appearance').fill('A silver raincoat and amber spectacles.');
+  await page.locator('#seed').fill('1');
+  await page.locator('#auto-art').check();
+  await page.locator('#auto-event-art').check();
+  await page.locator('#art-quality').selectOption('fast');
+  await page.locator('#create').click();
+  await page.locator('#art-caption').filter({hasText:/generated locally/}).waitFor();
+  await page.locator('#scene-art').evaluate(n=>n.decode());
+  await page.locator('#portrait-art').evaluate(n=>n.decode());
+  assert.equal(imageCalls.length,2);
+  assert.match(imageCalls[0].prompt,/glass city above a frozen ocean/);
+  assert.match(imageCalls[1].prompt,/silver raincoat/);
+  assert.equal(imageCalls[0].width,768);
+  await page.locator('#action-kind').selectOption('travel');
+  await page.locator('#action-text').fill('Cross the bridge.');
+  await page.locator('#send').click();
+  await page.locator('.event-art img').waitFor();
+  await page.locator('.event-art img').evaluate(n=>n.decode());
+  assert.equal(imageCalls.length,3);
+  assert.match(imageCalls[2].prompt,/Nearby passage/);
+  await page.reload();
+  await page.locator('.event-art img').waitFor();
+  assert.equal(imageCalls.length,3);
   assert.deepEqual(errors,[]);
   console.log('Demo browser smoke test passed.');
- }finally{if(browser)await browser.close();server.kill();fs.rmSync(temp,{recursive:true,force:true});}
+ }finally{if(browser)await browser.close();server.kill();imageServer.close();fs.rmSync(temp,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});

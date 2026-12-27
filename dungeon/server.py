@@ -14,14 +14,16 @@ from .store import Store
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+          "/Image-Setup.cmd": ("Image-Setup.cmd", "application/octet-stream"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
           "/art/briar-crossing.webp": ("art/briar-crossing.webp", "image/webp"),
           "/art/rowan.webp": ("art/rowan.webp", "image/webp")}
 CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn)?$")
-ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait))?$")
+ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|stop))?$")
+EVENT_ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art/event/([0-5])/([1-9][0-9]{0,2})$")
 
-def handler_for(manager, status=ollama.status, launch_token=None, art_generator=None):
-    art = ArtManager(manager, art_generator) if art_generator else ArtManager(manager)
+def handler_for(manager, status=ollama.status, launch_token=None, art_generator=None, art_probe=None):
+    art = ArtManager(manager, art_generator, probe=art_probe) if art_generator else ArtManager(manager, probe=art_probe)
     class Handler(BaseHTTPRequestHandler):
         server_version = "DungeonCouncil/" + __version__
         def log_message(self, fmt, *args):
@@ -85,6 +87,13 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                                           "ollama": status(), "rules": world.RULES_VERSION, "archetypes": world.ARCHETYPES, "default_character": world.character({}), "default_quest": world.DEFAULT_QUEST,
                                           "default_scenario": engine.DEFAULT_SCENARIO,
                                           "default_title": engine.DEFAULT_TITLE, "default_location": engine.DEFAULT_LOCATION})
+            if path == "/api/art/status":
+                return self.respond(200, art.probe())
+            if match := EVENT_ART.fullmatch(path):
+                data = art.event_image(match.group(1), int(match.group(2)), int(match.group(3)))
+                if data is not None:
+                    return self.respond(200, data, "image/png")
+                return self.error(404, "Artwork not found.")
             if path == "/api/campaigns":
                 return self.respond(200, {"campaigns": manager.store.list()})
             if match := ART.fullmatch(path):
@@ -106,12 +115,22 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
             path = urlsplit(self.path).path
             try:
                 if path == "/api/campaigns":
-                    return self.respond(201, {"campaign": manager.create(self.read_body())})
+                    campaign = manager.create(self.read_body())
+                    if campaign["illustrations"]["auto_start"]:
+                        art.start(campaign["id"], automatic=True)
+                    return self.respond(201, {"campaign": campaign})
                 if match := ART.fullmatch(path):
-                    if not match.group(2):
-                        self.read_body()
-                        art.start(match.group(1))
-                        return self.respond(202, {"status": "generating"})
+                    if match.group(2) in (None, "event", "stop"):
+                        payload = self.read_body()
+                        if not isinstance(payload, dict):
+                            raise ValueError("Expected illustration request object.")
+                        if match.group(2) == "event":
+                            art.start_event(match.group(1), payload.get("model"), payload.get("turn"))
+                        elif match.group(2) == "stop":
+                            art.stop(match.group(1))
+                        else:
+                            art.start(match.group(1))
+                        return self.respond(202, {"status": "stopping" if match.group(2) == "stop" else "generating"})
                 if match := CAMPAIGN.fullmatch(path):
                     if match.group(2):
                         return self.respond(202, {"pending": manager.start(match.group(1), self.read_body())})

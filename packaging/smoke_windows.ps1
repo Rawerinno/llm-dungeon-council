@@ -23,7 +23,7 @@ try {
     if ($status.app -ne 'llm-dungeon-council' -or $status.token -ne $info.token) { throw 'Wrong local service.' }
     $html = Invoke-WebRequest "$origin/" -UseBasicParsing -TimeoutSec 5
     if ($html.Content -notmatch 'Dungeon Council') { throw 'Missing packaged HTML.' }
-    foreach ($asset in @('app.js','style.css','art/briar-crossing.webp','art/rowan.webp')) {
+    foreach ($asset in @('app.js','style.css','Image-Setup.cmd','art/briar-crossing.webp','art/rowan.webp')) {
         $assetResponse = Invoke-WebRequest "$origin/$asset" -UseBasicParsing -TimeoutSec 5
         if ($assetResponse.StatusCode -ne 200 -or $assetResponse.Content.Length -lt 100) { throw "Missing $asset" }
     }
@@ -31,6 +31,8 @@ try {
     $created = Invoke-RestMethod "$origin/api/campaigns" -Method Post -ContentType 'application/json' -Body $payload
     $id = $created.campaign.id
     if ($created.campaign.rules -ne "lantern-rules-v2" -or $created.campaign.character.name -ne "Rowan") { throw "Missing v2 campaign character." }
+    $imageStatus = Invoke-RestMethod "$origin/api/art/status" -TimeoutSec 5
+    if ($null -eq $imageStatus.ready) { throw 'Missing image API status.' }
     $action = @{ kind='investigate'; text='Inspect the gate'; expected_turn=0 } | ConvertTo-Json
     Invoke-RestMethod "$origin/api/campaigns/$id/turn" -Method Post -ContentType 'application/json' -Body $action | Out-Null
     $turn = $null
