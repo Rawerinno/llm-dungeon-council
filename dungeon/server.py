@@ -20,7 +20,7 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/Image-Setup.cmd": ("Image-Setup.cmd", "application/octet-stream"),
           "/Intel-Image-Setup.cmd": ("Intel-Image-Setup.cmd", "application/octet-stream"),
           "/style.css": ("style.css", "text/css; charset=utf-8")}
-CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn|/delete)?$")
+CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn|/delete|/roll|/cancel-roll)?$")
 ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|stop|settings))?$")
 BENCHMARK = re.compile(r"^/api/benchmarks/([0-9a-f]{32})(?:/(pause|resume|report.csv))?$")
 MEMORY = re.compile(r"^/api/campaigns/([0-9a-f]{32})/memory$")
@@ -233,6 +233,10 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                             except OSError:
                                 warning="Campaign deleted, but some local image files could not be removed."
                         return self.respond(200,{"deleted":True,"warning":warning})
+                    if match.group(2) in ("/roll","/cancel-roll"):
+                        require_live_campaign(match.group(1))
+                        result=manager.roll(match.group(1),self.read_body(),cancel=match.group(2)=="/cancel-roll")
+                        return self.respond(200,result)
                     if match.group(2)=="/turn":
                         require_live_campaign(match.group(1))
                         return self.respond(202, {"pending": manager.start(match.group(1), self.read_body())})

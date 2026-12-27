@@ -181,6 +181,29 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(len(x["metrics"]),2)
         self.assertEqual(self.req("/api/campaigns/"+ident+"/turn","POST",{"kind":"fly","text":"Fly","expected_turn":1})[0],400)
 
+    def test_http_click_roll_and_cancel(self):
+        c=self.manager.create(setup_payload("live",M[:1]));ident=c["id"]
+        self.manager.generate=lambda *a:(valid({"kind":"none","target":"","detail":""}),{})
+        path="/api/campaigns/"+ident
+        body={"kind":"investigate","text":"Look closely.","expected_turn":0,"manual_roll":True}
+        self.assertEqual(self.req(path+"/turn","POST",body)[0],202)
+        for _ in range(100):
+            x=json.loads(self.req(path)[1])
+            if x["pending"] and x["pending"]["phase"]=="awaiting_roll":break
+            time.sleep(.02)
+        p=x["pending"]
+        self.assertEqual(p["phase"],"awaiting_roll")
+        self.assertEqual(x["campaign"]["turn"],0)
+        roll={"turn":1,"roll_id":p["roll_id"]}
+        self.assertEqual(self.req(path+"/roll")[0],404)
+        self.assertEqual(self.req(path+"/roll","POST",roll,{"Origin":"https://evil.example"})[0],403)
+        self.assertEqual(self.req(path+"/cancel-roll","POST",roll)[0],200)
+        for _ in range(100):
+            if self.manager.pending is None:break
+            time.sleep(.02)
+        self.assertEqual(self.manager.store.get(ident)["turn"],0)
+        self.assertEqual(self.req(path+"/roll","POST",roll)[0],400)
+
     def test_confirmed_campaign_deletion(self):
         c=self.manager.create(setup_payload(models=M[:1]));ident=c["id"]
         keep=self.manager.create(setup_payload(models=M[:1]));other=keep["id"]

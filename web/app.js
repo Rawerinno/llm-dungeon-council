@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const el=(tag,content='',cls='')=>{const n=document.createElement(tag);if(cls)n.className=cls;n.textContent=String(content);return n;};
-let deleteCandidate=null,deleting=false,diceTurnSeen=null,diceKey=null,diceTimer=null,diceAudio=null,diceMuted=false;
+let deleteCandidate=null,deleting=false,diceKey=null,diceIsRolling=false,diceCancelling=false,diceAudio=null,diceMuted=false;
 try{diceMuted=localStorage.getItem("dungeon-dice-muted")==="true";}catch(_){}
 let imageSettingsKey=null,screen="new",researchView="evaluation",benchmarkChosen=new Set();
 const worldPanels=new Map();
@@ -213,7 +213,7 @@ async function openCampaign(id){
  const token=++selectionToken;branchFocus='';$('action-kind').value='auto';$('manual-action-controls').open=false;$('send').disabled=true;
  $('review-panel').hidden=true;$('research-summary').hidden=true;setBlindUI(false);$('review-toggle').textContent='Open blind review';$('reveal-research').textContent='Show model comparison';$('review-cards').replaceChildren();message('review-status','');message('turn-status','Loading…');
  try{localStorage.setItem('dungeon-active',id);}catch(_){}
- await loadSnapshot(token);await listCampaigns();if(token===selectionToken&&screen==='play')window.scrollTo(0,0);
+ await loadSnapshot(token);await listCampaigns();if(token===selectionToken&&screen==='play'&&current?.pending?.phase!=='awaiting_roll')window.scrollTo(0,0);
 }
 async function loadSnapshot(token=selectionToken){
  if(!activeId||token!==selectionToken)return;
@@ -350,7 +350,7 @@ async function illustrateEvent(model,turn){
  if(token===selectionToken)await loadSnapshot(token);
 }
 $('generate-art').onclick=async()=>{
- if(!current||current.pending||current.art?.busy||isArtSending||isSending)return;
+ if(!current||current.pending||current.art?.busy||isArtSending||isSending||diceIsRolling||diceCancelling)return;
  const token=selectionToken,id=activeId;isArtSending=true;$('generate-art').disabled=true;$('send').disabled=true;message('art-status','Requesting local image generation…');
  try{await api('/api/campaigns/'+id+'/art','POST',{});}
  catch(e){if(token===selectionToken){message('art-status',e.message,true);$('send').disabled=false;$('generate-art').disabled=false;}return;}
@@ -427,29 +427,72 @@ function playDiceSound(){
  }catch(_){} // Audio is optional; the committed result always remains visible.
 }
 function resetDice(){
- if(diceTimer!==null){clearTimeout(diceTimer);diceTimer=null;}
- diceTurnSeen=null;diceKey=null;$('dice-result').hidden=true;$('dice-poly').classList.remove('rolling','landed');$('dice-announce').textContent='';
+ diceKey=null;diceIsRolling=false;diceCancelling=false;$('dice-result').hidden=true;$('dice-poly').classList.remove('rolling','landed');$('dice-announce').textContent='';$('dice-roll').disabled=true;$('cancel-roll').hidden=true;
 }
-function renderDice(c){
- const turn=c.turn,previous=diceTurnSeen;diceTurnSeen=turn;
+function renderDice(c,pending){
+ if(diceIsRolling||diceCancelling)return; // Polls must never interrupt a clicked animation.
+ const panel=$('dice-result'),die=$('dice-poly'),button=$('dice-roll');
+ const awaiting=pending?.phase==='awaiting_roll';
+ const activeRoll=Number.isInteger(pending?.roll);
  const model=c.models.length===1?c.models[0]:branchFocus;
- const row=model?c.branches[model]?.history.at(-1):null,m=row?.mechanics;
- const key=model&&row?c.id+':'+model+':'+row.turn:null;
+ const row=model?c.branches[model]?.history.at(-1):c.models.map(m=>c.branches[m].history.at(-1)).find(r=>Number.isInteger(r?.mechanics?.roll));
+ const m=row?.mechanics;
+ const key=awaiting?'wait:'+pending.roll_id:activeRoll?'rolling-result:'+pending.roll_id:pending?'pending:'+pending.turn:row?c.id+':'+(model||'shared')+':'+row.turn:null;
  if(diceKey===key)return;
- if(diceTimer!==null){clearTimeout(diceTimer);diceTimer=null;}
- diceKey=key;const panel=$('dice-result'),die=$('dice-poly');
- panel.hidden=!Number.isInteger(m?.roll)||m.roll<1||m.roll>20;
- die.classList.remove('rolling','landed');if(panel.hidden)return;
+ diceKey=key;die.classList.remove('rolling','landed');panel.classList.remove('success','failed','awaiting');button.disabled=true;$('cancel-roll').hidden=true;
+ $('dice-announce').textContent='';
+ if(awaiting){
+  panel.hidden=false;panel.classList.add('awaiting');button.disabled=false;
+  $('cancel-roll').hidden=false;$('cancel-roll').disabled=false;
+  $('dice-turn').textContent='Turn '+pending.turn;$('dice-face').textContent='D20';$('dice-outcome').textContent='Click to roll';$('dice-math').textContent='Your action is waiting for the dice.';$('dice-announce').textContent='Roll D20 to continue.';
+  if(screen==='play'){button.focus({preventScroll:true});panel.scrollIntoView({block:'nearest',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}
+  return;
+ }
+ if(activeRoll){
+  panel.hidden=false;die.classList.add('landed');$('dice-turn').textContent='Turn '+pending.turn;
+  $('dice-face').textContent=String(pending.roll);$('dice-outcome').textContent='Rolled '+pending.roll;$('dice-math').textContent='Game Master is responding…';$('dice-announce').textContent='D20 rolled '+pending.roll+'.';
+  return;
+ }
+ // Do not display a prior roll as if it belongs to a newly submitted action.
+ panel.hidden=!!pending||!Number.isInteger(m?.roll)||m.roll<1||m.roll>20;
+ if(panel.hidden)return;
  const modifier=Number.isInteger(m.modifier)?m.modifier:0;
  const total=m.roll+modifier,expression=m.roll+(modifier<0?' − '+Math.abs(modifier):' + '+modifier)+' = '+total+(Number.isInteger(m.target)?' · DC '+m.target:'');
- const result=m.success?'Success':'Failed';
+ const shared=c.models.length>1&&!model;
+ const result=shared?'Shared roll':m.success?'Success':'Failed';
  $('dice-turn').textContent='Turn '+row.turn;
- panel.classList.toggle('success',!!m.success);panel.classList.toggle('failed',!m.success);
- const settle=()=>{diceTimer=null;die.classList.remove('rolling');die.classList.add('landed');$('dice-face').textContent=String(m.roll);$('dice-outcome').textContent=result;$('dice-math').textContent=expression;$('dice-announce').textContent='D20 rolled '+m.roll+'. '+expression+'. '+result+'.';};
- const animate=previous!==null&&turn>previous&&screen==='play'&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
- if(animate){$('dice-face').textContent='';$('dice-outcome').textContent='Rolling…';$('dice-math').textContent='';$('dice-announce').textContent='';void die.offsetWidth;die.classList.add('rolling');playDiceSound();diceTimer=setTimeout(settle,840);}
- else settle();
+ panel.classList.toggle('success',!shared&&!!m.success);panel.classList.toggle('failed',!shared&&!m.success);
+ die.classList.add('landed');$('dice-face').textContent=String(m.roll);$('dice-outcome').textContent=result;$('dice-math').textContent=shared?'See each Game Master for the outcome.':expression;$('dice-announce').textContent='D20 rolled '+m.roll+'. '+(shared?'':expression+'. '+result+'.');
 }
+$('dice-roll').onclick=async()=>{
+ const p=current?.pending;if(!p||p.phase!=='awaiting_roll'||diceIsRolling||diceCancelling)return;
+ const id=activeId,token=selectionToken;diceIsRolling=true;stopPoll();
+ const panel=$('dice-result'),die=$('dice-poly'),button=$('dice-roll');
+ button.disabled=true;$('cancel-roll').hidden=true;panel.classList.remove('awaiting');
+ $('dice-face').textContent='';$('dice-outcome').textContent='Rolling…';$('dice-math').textContent='';$('dice-announce').textContent='Rolling D20.';
+ unlockDiceAudio();
+ const animate=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(animate){void die.offsetWidth;die.classList.add('rolling');}
+ if(diceAudio?.state==='running')playDiceSound();else if(!diceMuted&&diceAudio)diceAudio.resume().then(()=>{if(token===selectionToken&&diceIsRolling)playDiceSound();}).catch(()=>{});
+ const minimum=new Promise(resolve=>setTimeout(resolve,animate?840:0));
+ let problem=null;
+ try{await Promise.all([api('/api/campaigns/'+id+'/roll','POST',{turn:p.turn,roll_id:p.roll_id}),minimum]);}
+ catch(e){problem=e.message;await minimum;}
+ if(token!==selectionToken)return;
+ diceIsRolling=false;diceKey=null;await loadSnapshot(token);
+ if(problem&&token===selectionToken&&current?.pending?.phase==='awaiting_roll')$('dice-math').textContent=problem;
+};
+$('cancel-roll').onclick=async()=>{
+ const p=current?.pending;if(!p||p.phase!=='awaiting_roll'||diceIsRolling||diceCancelling)return;
+ const id=activeId,token=selectionToken;diceCancelling=true;stopPoll();$('dice-roll').disabled=true;$('cancel-roll').disabled=true;
+ let problem=null;
+ try{await api('/api/campaigns/'+id+'/cancel-roll','POST',{turn:p.turn,roll_id:p.roll_id});if(token===selectionToken)$('action-text').value=p.action_text||'';}
+ catch(e){problem=e.message;}
+ if(token!==selectionToken)return;
+ diceCancelling=false;diceKey=null;await loadSnapshot(token);
+ if(problem&&token===selectionToken)message('turn-status',problem,true);
+};
+
 
 function render(snapshot){
  const {campaign:c,pending,metrics}=snapshot;const artBusy=!!snapshot.art?.busy||isArtSending;const artBlocking=!!(snapshot.art?.blocking??snapshot.art?.busy)||isArtSending;const memoryBusy=!!snapshot.memory?.pending;
@@ -457,13 +500,13 @@ function render(snapshot){
  $('campaign-title').textContent=c.title;$('campaign-scenario').textContent=c.scenario;
  $('campaign-mode').textContent=c.mode==='demo'?'Archived simulation':'Live Ollama · '+c.models.length+' Game Master'+(c.models.length===1?'':'s');
  renderHero(c,snapshot.art,pending);
- renderDice(c);
+ renderDice(c,pending);
  $('review-toggle').disabled=!c.turn;$('export-research').disabled=!c.turn;$('reveal-research').disabled=!c.turn;
  const oldReview=$('review-turn').value;if($('review-turn').options.length!==c.turn){$('review-turn').replaceChildren();for(let t=c.turn;t>=1;t--){const o=el('option','Turn '+t);o.value=String(t);$('review-turn').append(o);}if(oldReview&&Number(oldReview)<=c.turn)$('review-turn').value=oldReview;}
  $('turn-count').textContent=c.turn;$('model-count').textContent=c.models.length;$('campaign-seed').textContent=c.seed;
  const finished=c.mode!=='live'||Object.values(c.branches).every(b=>b.state.status==='ended')||c.turn>=100;
- $('send').disabled=!!pending||artBlocking||memoryBusy||isSending||finished;$('action-kind').disabled=!!pending||artBlocking||memoryBusy||finished;$('action-text').disabled=!!pending||artBlocking||memoryBusy||finished;
- if(pending)message('turn-status',pending.phase==='interpreting'?'Interpreting action…':'Game Master is responding…');
+ $('send').disabled=!!pending||artBlocking||memoryBusy||isSending||diceIsRolling||diceCancelling||finished;$('action-kind').disabled=!!pending||artBlocking||memoryBusy||finished;$('action-text').disabled=!!pending||artBlocking||memoryBusy||finished;
+ if(pending)message('turn-status',pending.phase==='interpreting'?'Interpreting action…':pending.phase==='awaiting_roll'?'Roll the D20 below to continue.':pending.phase==='cancelled'?'Cancelling action…':'Game Master is responding…');
  else if(artBusy)message('turn-status',snapshot.art?.pending?(artBlocking?'Generating artwork · please wait':'Artwork generating · keep playing'):'Another campaign is processing.');
  else if(memoryBusy)message('turn-status','Memory checks running.');
  else if(snapshot.last_error)message('turn-status',snapshot.last_error,true);
@@ -536,12 +579,12 @@ function render(snapshot){
  }
 }
 $('action-form').onsubmit=async ev=>{
- ev.preventDefault();if(!current||current.pending||(current.art?.blocking??current.art?.busy)||isArtSending||isSending)return;
+ ev.preventDefault();if(!current||current.pending||(current.art?.blocking??current.art?.busy)||isArtSending||isSending||diceIsRolling||diceCancelling)return;
  const id=activeId,token=selectionToken;
  unlockDiceAudio();
  isSending=true;$('send').disabled=true;message('turn-status','Submitting action…');
  try{
-  await api('/api/campaigns/'+id+'/turn','POST',{kind:$('action-kind').value,text:$('action-text').value,expected_turn:current.campaign.turn,art_model:branchFocus||current.campaign.models[0],...(['buy','sell','equip'].includes($('action-kind').value)?{item_id:$('trade-item').value}:{})});
+  await api('/api/campaigns/'+id+'/turn','POST',{kind:$('action-kind').value,text:$('action-text').value,expected_turn:current.campaign.turn,manual_roll:true,art_model:branchFocus||current.campaign.models[0],...(['buy','sell','equip'].includes($('action-kind').value)?{item_id:$('trade-item').value}:{})});
   if(token===selectionToken){$('action-text').value='';}
  }catch(e){if(token===selectionToken){message('turn-status',e.message,true);isSending=false;$('send').disabled=false;return;}}
  finally{isSending=false;}

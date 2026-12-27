@@ -75,6 +75,27 @@ def narration_prompt(system, prompt, style):
     return system,json.dumps(value,ensure_ascii=False)
 
 
+def requires_roll(campaign, action):
+    """Decide whether a check is required without invoking the seeded die."""
+    kind=action["kind"]
+    rules=campaign.get("rules")
+    if kind in ("rest","heal","routine",*advanced.TRADE):
+        return False
+    for branch in campaign["branches"].values():
+        state=branch["state"]
+        if state["status"]!="active":
+            continue
+        if rules in (combat.RULES_VERSION,advanced.RULES_VERSION):
+            foe=state.get("encounter")
+            if foe:
+                if kind not in ("fight","guard","flee") or (kind=="fight" and state["stamina"]==0):
+                    continue
+            elif kind in ("fight","guard","flee"):
+                continue
+        return True
+    return False
+
+
 def run_branch(campaign, model, action, generate=ollama.generate):
     branch = campaign["branches"][model]
     turn = campaign["turn"] + 1
@@ -146,6 +167,7 @@ class Manager:
         self.store, self.generate, self.status, self.classify = store, generate, status, classify
         self.lock = threading.Lock()
         self.pending = None
+        self.roll_signal = None
         self.art_pending = None
         self.batch_owner = None
         self.memory_pending = None
@@ -169,6 +191,10 @@ class Manager:
         return {"campaign": c, "pending": pending, "last_error": error, "metrics": metrics(c)}
     def start(self, ident, payload, batch_id=None):
         action = validate_action(payload)
+        manual_roll=payload.get("manual_roll",False)
+        if type(manual_roll) is not bool:
+            raise ValueError("Invalid manual-roll preference.")
+        if batch_id:manual_roll=False
         with self.lock:
             if self.batch_owner and self.batch_owner != batch_id:
                 raise ValueError("A benchmark is running. Pause it before taking a manual turn.")
@@ -194,11 +220,33 @@ class Manager:
             self.last_errors.pop(ident, None)
             focus=payload.get("art_model")
             if focus not in campaign["models"]:focus=None
-            self.pending = {"campaign": ident, "art_model":focus, "turn": campaign["turn"] + 1, "total": len(campaign["models"]), "completed": [], "phase":"interpreting" if action["kind"]=="auto" else "narrating"}
+            self.pending = {"campaign": ident, "art_model":focus, "turn": campaign["turn"] + 1, "total": len(campaign["models"]), "completed": [], "phase":"interpreting" if action["kind"]=="auto" else "preparing","action_text":action["text"]}
             pending = copy.deepcopy(self.pending)
-            threading.Thread(target=self._run, args=(campaign, action), daemon=True).start()
+            threading.Thread(target=self._run, args=(campaign, action, manual_roll), daemon=True).start()
         return pending
-    def _run(self, campaign, action):
+    def roll(self, ident, payload, cancel=False):
+        """One authenticated-by-local-context click for the pending turn; no rerolls."""
+        if not isinstance(payload,dict) or type(payload.get("turn")) is not int or not isinstance(payload.get("roll_id"),str):
+            raise ValueError("Invalid dice request.")
+        with self.lock:
+            p=self.pending
+            if (not p or p["campaign"]!=ident or p["phase"]!="awaiting_roll"
+                    or p["turn"]!=payload["turn"] or p.get("roll_id")!=payload["roll_id"]
+                    or self.roll_signal is None):
+                raise ValueError("This roll is no longer waiting. Refresh the adventure.")
+            if cancel:
+                p["phase"]="cancelled"
+                self.roll_signal.set()
+                return {"cancelled":True}
+            # The deterministic engine's real value is obtained only after the click.
+            campaign=self.store.get(ident)
+            if campaign is None:raise LookupError("Campaign not found.")
+            value=engine.die(campaign["seed"],p["turn"])
+            p.update(phase="narrating",roll=value)
+            self.roll_signal.set()
+            return {"roll":value,"turn":p["turn"]}
+
+    def _run(self, campaign, action, manual_roll=False):
         ident, expected = campaign["id"], campaign["turn"]
         started = time.perf_counter()
         try:
@@ -213,6 +261,22 @@ class Manager:
                     with self.lock:
                         self.last_errors[ident]="Could not interpret that action. Try clearer wording or choose an action type in Advanced controls."
                     return
+            if manual_roll and requires_roll(campaign,action):
+                signal=threading.Event()
+                waiting_started=time.perf_counter()
+                with self.lock:
+                    self.roll_signal=signal
+                    self.pending.update(phase="awaiting_roll",roll_id=uuid.uuid4().hex)
+                signal.wait()
+                with self.lock:
+                    if self.pending["phase"]=="cancelled":
+                        return
+                    clicked_roll=self.pending["roll"]
+                wait_seconds=time.perf_counter()-waiting_started
+                started+=wait_seconds  # Keep human waiting time separate from inference metrics.
+                action={**action,"roll_trigger":"player","roll_wait_seconds":round(wait_seconds,3)}
+            else:
+                clicked_roll=None
                 with self.lock:self.pending["phase"]="narrating"
             rows = {}
             with concurrent.futures.ThreadPoolExecutor(max_workers=campaign["concurrency"]) as pool:
@@ -220,6 +284,9 @@ class Manager:
                 for future in concurrent.futures.as_completed(tasks):
                     model = tasks[future]
                     rows[model] = future.result()
+                    actual=rows[model]["mechanics"].get("roll")
+                    if clicked_roll is not None and actual is not None and actual!=clicked_roll:
+                        raise ValueError("Dice result changed during resolution.")
                     with self.lock:
                         self.pending["completed"].append(model)
             for model, result in rows.items():
@@ -243,3 +310,4 @@ class Manager:
         finally:
             with self.lock:
                 self.pending = None
+                self.roll_signal = None
