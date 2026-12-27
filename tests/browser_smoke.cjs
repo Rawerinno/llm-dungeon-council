@@ -258,7 +258,7 @@ let browser;
   await page.locator('#art-scope').selectOption('focus');
   await page.locator('#create').click();
   await page.locator('#art-percent').filter({hasText:/25%/}).waitFor();
-  await page.locator('.art-telemetry summary').click();
+  await page.locator('.art-telemetry > summary').click();
   assert.equal(await page.locator('#art-step-label').textContent(),'Step 1/4');
   assert.match(await page.locator('#art-eta').textContent(),/~4s/);
   assert.equal(await page.locator('#art-gpu').textContent(),'62%');
