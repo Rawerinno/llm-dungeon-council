@@ -1,7 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const el=(tag,content='',cls='')=>{const n=document.createElement(tag);if(cls)n.className=cls;n.textContent=String(content);return n;};
-let imageSettingsKey=null;
+let imageSettingsKey=null,screen="new",researchView="evaluation",benchmarkChosen=new Set();
+const worldPanels=new Map();
 let benchmarkCatalog=null,benchmarkActive=null,benchmarkData=null,benchmarkPoll=null,benchmarkToken=0,imageReady=false,equipment={},branchFocus="",catalog={},archetypes={},defaultScenario="",defaultCharacter={},ollama=null,chosen=new Set(),activeId=null,current=null,isLoading=false,isSending=false,isArtSending=false,poll=null,historyOpen=false,selectionToken=0;
 function message(id,text,error=false){const n=$(id);n.textContent=text;n.classList.toggle('error',error);}
 async function api(path,method='GET',body){
@@ -10,23 +11,54 @@ async function api(path,method='GET',body){
  if(!res.ok)throw Error(data.error||'Request failed.');
  return data;
 }
-function renderModels(){
- const live=true;const box=$('models');box.replaceChildren();
- for(const [id,name] of Object.entries(catalog)){
-  const installed=!!ollama?.models?.[id]?.installed;
-  if(live&&!installed)chosen.delete(id);
-  const label=el('label','','model-toggle'),input=el('input');input.type='checkbox';input.value=id;input.checked=chosen.has(id);input.disabled=live&&!installed;
-  input.addEventListener('change',()=>{if(input.checked)chosen.add(id);else chosen.delete(id);updateBenchmarkEstimate();});
-  label.append(input,el('span',name),el('small',installed?'Installed':'Missing'));box.append(label);
- }
+function selectionChanged(){
+ $('selection-count').textContent=chosen.size?'1 selected':'Choose one';
+ $('create').disabled=isLoading||!chosen.size;
  updateBenchmarkEstimate();
 }
+function renderModels(){
+ for(const [container,selection] of [['models',chosen],['benchmark-models',benchmarkChosen]]){
+  const box=$(container);box.replaceChildren();
+  for(const [id,name] of Object.entries(catalog)){
+   const installed=!!ollama?.models?.[id]?.installed;
+   if(!installed)selection.delete(id);
+   const label=el('label','','model-toggle'),input=el('input');input.type=container==='models'?'radio':'checkbox';if(container==='models')input.name='story-model';input.value=id;input.checked=selection.has(id);input.disabled=!installed;
+   input.addEventListener('change',()=>{if(container==='models')selection.clear();if(input.checked)selection.add(id);else selection.delete(id);selectionChanged();});
+   label.append(input,el('span',name),el('small',installed?'':'Not installed'));box.append(label);
+  }
+ }
+ selectionChanged();
+}
+function selectResearchView(next){
+ researchView=next;
+ $('evaluation-view').hidden=next!=='evaluation';$('bench-view').hidden=next!=='benchmark';
+ for(const id of ['evaluation','benchmark']){const button=$('tab-'+id);button.classList.toggle('selected',id===next);button.setAttribute('aria-pressed',String(id===next));}
+ if(next==='benchmark'&&!$('review-panel').hidden){$('review-panel').hidden=true;$('review-toggle').textContent='Open blind review';setBlindUI(false);}
+}
+function showScreen(next,scroll=false){
+ if(next==='play'&&!activeId)next='new';
+ if(next==='play'&&!$('review-panel').hidden){$('review-panel').hidden=true;$('review-toggle').textContent='Open blind review';setBlindUI(false);}
+ screen=next;
+ $('empty').hidden=next!=='new';$('active').hidden=next!=='play';$('research-workspace').hidden=next!=='research';
+ $('nav-play').disabled=!activeId;
+ for(const id of ['new','play','research']){const n=$('nav-'+id);n.classList.toggle('selected',id===next);if(id===next)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');}
+ $('campaign-research').hidden=!current;$('research-no-campaign').hidden=!!current;
+ if(current)$('research-campaign-name').textContent=current.campaign.title;
+ if(scroll)window.scrollTo(0,0);
+}
+$('nav-new').onclick=()=>showScreen('new',true);
+$('nav-play').onclick=()=>showScreen('play',true);
+$('nav-research').onclick=()=>{selectResearchView(current?'evaluation':'benchmark');showScreen('research',true);};
+$('tab-evaluation').onclick=()=>selectResearchView('evaluation');
+$('tab-benchmark').onclick=()=>selectResearchView('benchmark');
+$('benchmark-select-all').onclick=()=>{benchmarkChosen=new Set(Object.keys(catalog).filter(m=>ollama?.models?.[m]?.installed));renderModels();};
+$('benchmark-select-none').onclick=()=>{benchmarkChosen.clear();renderModels();};
 async function refreshStatus(initial=false){
  $('refresh-status').disabled=true;
  try{
   const x=await api('/api/status');catalog=x.catalog;ollama=x.ollama;archetypes=x.archetypes||{};equipment=x.equipment||{};defaultScenario=x.default_scenario;defaultCharacter=x.default_character||{};
-  $('connection').textContent=ollama.available?'Ollama connected · '+Object.values(ollama.models).filter(m=>m.installed).length+'/6 installed':'Ollama unavailable · Start Ollama';
-  if(initial){$('title').value=x.default_title;$('scenario').value=x.default_scenario;$('location').value=x.default_location;chosen=new Set(Object.keys(catalog).filter(m=>ollama?.models?.[m]?.installed).slice(0,2));$('trade-item').replaceChildren();for(const [id,item] of Object.entries(equipment)){const o=el('option',item.name+' · '+item.price+' coins');o.value=id;$('trade-item').append(o);}$('character-name').value=defaultCharacter.name||'Rowan';$('appearance').value=defaultCharacter.appearance||'';$('archetype').replaceChildren();for(const [id,a] of Object.entries(archetypes)){const o=el('option',a.label);o.value=id;$('archetype').append(o);}}
+  $('connection').textContent=ollama.available?'Ollama · '+Object.values(ollama.models).filter(m=>m.installed).length+'/6 ready':'Start Ollama';
+  if(initial){$('title').value=x.default_title;$('scenario').value=x.default_scenario;$('location').value=x.default_location;chosen=new Set(Object.keys(catalog).filter(m=>ollama?.models?.[m]?.installed).slice(0,1));benchmarkChosen=new Set(chosen);$('trade-item').replaceChildren();for(const [id,item] of Object.entries(equipment)){const o=el('option',item.name+' · '+item.price+' coins');o.value=id;$('trade-item').append(o);}$('character-name').value=defaultCharacter.name||'Rowan';$('appearance').value=defaultCharacter.appearance||'';$('archetype').replaceChildren();for(const [id,a] of Object.entries(archetypes)){const o=el('option',a.label);o.value=id;$('archetype').append(o);}}
   renderModels();document.body.classList.add('ready');
  }catch(e){$('connection').textContent='Local server unavailable';message('create-status',e.message,true);}
  finally{$('refresh-status').disabled=false;}
@@ -39,8 +71,6 @@ $('mode').onchange=()=>{
  }
  renderModels();
 };
-$('select-all').onclick=()=>{chosen=new Set(Object.keys(catalog).filter(m=>ollama?.models?.[m]?.installed));renderModels();};
-$('select-none').onclick=()=>{chosen.clear();renderModels();};
 $('refresh-status').onclick=()=>{refreshStatus(false);refreshImageStatus();};
 async function refreshImageStatus(){
  $('check-image').disabled=true;$('image-connection').textContent='Checking…';
@@ -49,6 +79,7 @@ async function refreshImageStatus(){
   $('image-connection').textContent=x.ready?'Connected'+(x.device?' · '+x.device:''):x.available?'No checkpoint':'Offline';
   $('image-connection').classList.toggle('connected',x.ready);
   message('image-setup-status',x.message,!x.ready);
+  if(x.ready&&x.backend==='intel'&&x.protocol!==2)$('image-setup').open=true;
  }catch(e){imageReady=false;$('image-connection').textContent='Offline';message('image-setup-status',e.message,true);}
  finally{$('check-image').disabled=false;}
 }
@@ -68,26 +99,26 @@ async function listCampaigns(){
   if(!x.campaigns.length)box.append(el('p','No campaigns yet.','muted'));
   for(const c of x.campaigns){
    const b=el('button','','saved'+(c.id===activeId?' active':''));b.type='button';
-   b.append(el('span',c.title),el('small',c.mode.toUpperCase()+' · '+c.models.length+' GM(s) · Turn '+c.turn));b.onclick=()=>openCampaign(c.id);box.append(b);
+   b.append(el('span',c.title),el('small',c.models.length+' GM · Turn '+c.turn));b.onclick=()=>openCampaign(c.id);box.append(b);
   }
   return x.campaigns;
  }catch(e){$('campaigns').replaceChildren(el('p',e.message,'status error'));return [];}
 }
 $('refresh-campaigns').onclick=listCampaigns;
 $('create-form').onsubmit=async ev=>{
- ev.preventDefault();if(isLoading||!chosen.size){message('create-status','Select at least one available model.',true);return;}
+ ev.preventDefault();if(isLoading||chosen.size!==1){message('create-status','Choose one installed Game Master.',true);return;}
  isLoading=true;$('create').disabled=true;message('create-status','Creating campaign…');
  try{
   const x=await api('/api/campaigns','POST',{title:$('title').value,scenario:$('scenario').value,location:$('location').value,mode:$('mode').value,seed:Number($('seed').value),concurrency:Number($('concurrency').value),models:[...chosen],character_name:$('character-name').value,archetype:$('archetype').value,appearance:$('appearance').value,quest_title:$('quest-title').value,quest_objective:$('quest-objective').value,npc_name:$('npc-name').value,npc_description:$('npc-description').value,difficulty:$('difficulty').value,illustrations:{mode:$('art-mode').value,refine:$('refine-art').checked,quality:$('art-quality').value,backend:$('art-backend').value,scope:$('art-scope').value,background:$('background-art').checked,reuse:$('reuse-art').checked}});
-  message('create-status','Campaign saved. Illustration status is shown in the adventure.');await openCampaign(x.campaign.id);
+  message('create-status','Campaign saved.');await openCampaign(x.campaign.id);
  }catch(e){message('create-status',e.message,true);}
- finally{isLoading=false;$('create').disabled=false;}
+ finally{isLoading=false;selectionChanged();}
 };
 function updateBenchmarkEstimate(){
  const suite=benchmarkCatalog?.suites?.[$('benchmark-suite').value];
  const n=Number($('benchmark-seeds').value);const turns=suite?suite.reduce((sum,c)=>sum+c.actions.length,0)*n:0;
- $('benchmark-estimate').textContent=turns?turns+' shared turns · up to '+(turns*chosen.size)+' model requests · '+$('mode').value.toUpperCase():'Loading suite…';
- $('benchmark-start').disabled=!chosen.size||!!benchmarkData?.busy||!benchmarkCatalog;
+ $('benchmark-estimate').textContent=turns?turns+' shared turns · up to '+(turns*benchmarkChosen.size)+' model requests · '+$('mode').value.toUpperCase():'Loading suite…';
+ $('benchmark-start').disabled=!benchmarkChosen.size||!!benchmarkData?.busy||!benchmarkCatalog;
 }
 $('benchmark-suite').onchange=updateBenchmarkEstimate;$('benchmark-seeds').onchange=updateBenchmarkEstimate;
 async function listBenchmarks(){
@@ -119,11 +150,11 @@ function openBenchmark(id){
 }
 $('benchmark-saved').onchange=e=>openBenchmark(e.target.value);
 $('benchmark-start').onclick=async()=>{
- if(!chosen.size||!benchmarkCatalog)return;
+ if(!benchmarkChosen.size||!benchmarkCatalog)return;
  const requestedMode=$('mode').value;
  if(requestedMode==='live'&&!window.confirm('Run the selected local models through the scripted suite? This may take a long time. Images are disabled. Pause after any shared turn.'))return;
  $('benchmark-start').disabled=true;message('benchmark-status','Creating benchmark…');
- try{const r=await api('/api/benchmarks','POST',{suite:$('benchmark-suite').value,seed_count:Number($('benchmark-seeds').value),mode:requestedMode,models:[...chosen],concurrency:Number($('concurrency').value)});openBenchmark(r.id);await listBenchmarks();}
+ try{const r=await api('/api/benchmarks','POST',{suite:$('benchmark-suite').value,seed_count:Number($('benchmark-seeds').value),mode:requestedMode,models:[...benchmarkChosen],concurrency:Number($('benchmark-concurrency').value)});openBenchmark(r.id);await listBenchmarks();}
  catch(e){message('benchmark-status',e.message,true);updateBenchmarkEstimate();}
 };
 async function benchmarkCommand(command){
@@ -152,11 +183,11 @@ async function initializeBenchmarks(){
 }
 function stopPoll(){if(poll!==null){clearTimeout(poll);poll=null;}}
 async function openCampaign(id){
- stopPoll();activeId=id;current=null;historyOpen=false;$('toggle-history').textContent='Show full history';$('toggle-history').setAttribute('aria-pressed','false');
+ stopPoll();activeId=id;current=null;worldPanels.clear();historyOpen=false;screen='play';$('toggle-history').textContent='History';$('toggle-history').setAttribute('aria-pressed','false');
  const token=++selectionToken;branchFocus='';$('send').disabled=true;
  $('review-panel').hidden=true;$('research-summary').hidden=true;setBlindUI(false);$('review-toggle').textContent='Open blind review';$('reveal-research').textContent='Show model comparison';$('review-cards').replaceChildren();message('review-status','');message('turn-status','Loading…');
  try{localStorage.setItem('dungeon-active',id);}catch(_){}
- await loadSnapshot(token);await listCampaigns();
+ await loadSnapshot(token);await listCampaigns();if(token===selectionToken&&screen==='play')window.scrollTo(0,0);
 }
 async function loadSnapshot(token=selectionToken){
  if(!activeId||token!==selectionToken)return;
@@ -174,7 +205,7 @@ async function loadSnapshot(token=selectionToken){
 }
 
 function bar(value,max,cls=''){const p=el('progress','',cls);p.max=max;p.value=value;p.setAttribute('aria-label',cls||'Progress');return p;}
-function artwork(id,url){const img=$(id);img.hidden=!url;img.parentElement.classList.toggle('no-art',!url);if(url){if(img.getAttribute('src')!==url)img.src=url;}else img.removeAttribute('src');}
+function artwork(id,url){const img=$(id),link=$(id+'-link');img.hidden=!url;link.hidden=!url;link.parentElement.classList.toggle('no-art',!url);if(url){if(img.getAttribute('src')!==url)img.src=url;link.href=url;}else{img.removeAttribute('src');link.removeAttribute('href');}}
 const stats=[['wits','✧','Wits','investigate'],['presence','♧','Presence','talk'],['agility','➶','Agility','travel'],['might','⚔','Might','challenge']];
 function formatDuration(seconds){
  if(!Number.isFinite(seconds)||seconds<0)return '—';
@@ -193,7 +224,7 @@ function renderArtMonitor(art){
  const steps=Number.isInteger(t?.steps)&&t.steps>0?t.steps:job.step_total;
  const step=Number.isInteger(t?.step)&&Number.isInteger(steps)&&t.step>=0&&t.step<=steps?t.step:null;
  const pct=step!==null?Math.round(step*100/steps):null;
- $('art-step-label').textContent=step!==null?'Denoising · '+step+'/'+steps+' steps':steps?'Denoising · '+steps+' steps scheduled':'Denoising steps';
+ $('art-step-label').textContent=step!==null?'Step '+step+'/'+steps:steps?steps+' steps scheduled':'Denoising steps';
  $('art-percent').textContent=pct===null?'—':pct+'%';
  if(pct===null)$('art-step-progress').removeAttribute('value');else $('art-step-progress').value=pct;
  $('art-elapsed').textContent=formatDuration(job.image_elapsed_seconds??job.elapsed_seconds);
@@ -204,8 +235,8 @@ function renderArtMonitor(art){
  const ram=Number.isFinite(t?.ram_percent)&&t.ram_percent>=0&&t.ram_percent<=100?t.ram_percent:null;
  $('art-ram').textContent=ram===null?'Unavailable':(Number.isFinite(t.ram_used_gib)&&Number.isFinite(t.ram_total_gib)?t.ram_used_gib.toFixed(1)+' / '+t.ram_total_gib.toFixed(1)+' GiB':ram+'%');
  $('art-ram-meter').hidden=ram===null;if(ram!==null)$('art-ram-meter').value=ram;
- $('art-monitor-note').textContent=t?(job.backend==='intel'?'GPU load is the busiest engine used by the image process. ETA estimates only remaining denoising steps.':'Step progress is reported by the WebUI service. GPU and RAM are not reported by that API.'):
-  'Waiting for live telemetry. If using the old Intel companion, close its console and restart Dungeon Council; no new model download is needed.';
+ $('art-monitor-note').textContent=t?(job.backend==='intel'?'GPU = image process’s busiest engine. ETA covers remaining denoising steps only.':'Step progress is reported by the WebUI service. GPU and RAM are not reported by that API.'):
+  'Waiting for step data. Restart the old Intel companion if needed.';
  const queue=$('art-queue');queue.replaceChildren();
  if(job.current_label){const item=el('li','','queue-current');item.append(el('span',job.current_label),el('small','Running'));queue.append(item);}
  for(const label of job.remaining||[]){const item=el('li');item.append(el('span',label),el('small','Waiting'));queue.append(item);}
@@ -238,9 +269,11 @@ function renderHero(c,art,pending){
  updateTrade();
  const local=art?.source==='local-generated'&&art.manifest;
  const base='/api/campaigns/'+c.id+'/art/';
- artwork('scene-art',local?base+'world?generation='+art.manifest.generation:null);
+ const currentScene=c.models.length===1?(art?.events||[]).filter(e=>e.model===c.models[0]).sort((a,b)=>b.turn-a.turn)[0]:null;
+ artwork('scene-art',currentScene?base+'event/'+currentScene.index+'/'+currentScene.turn:local?base+'world?generation='+art.manifest.generation:null);
  artwork('portrait-art',local?base+'portrait?generation='+art.manifest.generation:null);
- $('art-caption').textContent=local?'Scenario-specific artwork · generated locally · '+(art.manifest.provider==='local-openvino'?'OpenVINO':'WebUI')+(art.manifest.generation_seconds?' · '+(art.manifest.generation_seconds.world+art.manifest.generation_seconds.portrait).toFixed(1)+' s for opening pair':''):art?.pending?'Creating your campaign artwork…':mode==='performance'?'Automatic visuals disabled':'No artwork generated yet';
+ $('art-caption').textContent=local?'Generated locally · '+(art.manifest.provider==='local-openvino'?'OpenVINO':'WebUI')+(art.manifest.generation_seconds?' · '+(art.manifest.generation_seconds.world+art.manifest.generation_seconds.portrait).toFixed(1)+' s':''):art?.pending?'Creating artwork…':mode==='performance'?'Automatic art off':'No artwork yet';
+ if(currentScene)$('art-caption').textContent='Turn '+currentScene.turn+' · '+currentScene.location+(currentScene.turn<c.turn?' · previous scene':'')+(Number.isFinite(currentScene.generation_seconds)?' · '+currentScene.generation_seconds.toFixed(1)+' s':'');
  $('generate-art').disabled=!!pending||!!art?.busy||isArtSending||isSending||c.mode!=='live';
  $('stop-art').hidden=!art?.pending;$('stop-art').disabled=!!art?.pending?.stop;
  $('art-job-progress').hidden=!art?.pending;
@@ -248,7 +281,7 @@ function renderHero(c,art,pending){
   const job=art.pending;const phases={checking:'Checking local image API',refining:'Preparing visual prompts with local LLM',world:'Generating world illustration',portrait:'Generating character portrait',event:'Illustrating branch event'};
   $('art-job-progress').max=job.total;$('art-job-progress').value=job.completed;
   message('art-status',(job.stop?'Stopping after the current request':phases[job.phase]||'Generating artwork')+' · '+job.completed+'/'+job.total+' images…');
- }else message('art-status',art?.error||(local?'Images generated from this campaign · '+(art.manifest.prompt_source||'scenario and character'):'Optional: set up the local image API, then generate the artwork.'),!!art?.error);
+ }else message('art-status',art?.error||(local?'':'Generate artwork when ready.'),!!art?.error);
  renderArtMonitor(art);
  if(art?.error&&!imageReady)$('image-setup').open=true;
 }
@@ -335,74 +368,78 @@ $('memory-check').onclick=async()=>{if(!current)return;try{$('memory-check').dis
 
 function render(snapshot){
  const {campaign:c,pending,metrics}=snapshot;const artBusy=!!snapshot.art?.busy||isArtSending;const artBlocking=!!(snapshot.art?.blocking??snapshot.art?.busy)||isArtSending;const memoryBusy=!!snapshot.memory?.pending;
- $('empty').hidden=true;$('active').hidden=false;
+ showScreen(screen);
  $('campaign-title').textContent=c.title;$('campaign-scenario').textContent=c.scenario;
- $('campaign-mode').textContent=(c.mode==='demo'?'Scripted demo · not model output':'Live Ollama')+' · '+(c.concurrency===1?'Sequential':c.concurrency+' concurrent');
+ $('campaign-mode').textContent=c.mode==='demo'?'Archived simulation':'Live Ollama · '+c.models.length+' Game Master'+(c.models.length===1?'':'s');
  renderHero(c,snapshot.art,pending);
  $('review-toggle').disabled=!c.turn;$('export-research').disabled=!c.turn;$('reveal-research').disabled=!c.turn;
  const oldReview=$('review-turn').value;if($('review-turn').options.length!==c.turn){$('review-turn').replaceChildren();for(let t=c.turn;t>=1;t--){const o=el('option','Turn '+t);o.value=String(t);$('review-turn').append(o);}if(oldReview&&Number(oldReview)<=c.turn)$('review-turn').value=oldReview;}
  $('turn-count').textContent=c.turn;$('model-count').textContent=c.models.length;$('campaign-seed').textContent=c.seed;
  const finished=c.mode!=='live'||Object.values(c.branches).every(b=>b.state.status==='ended')||c.turn>=100;
  $('send').disabled=!!pending||artBlocking||memoryBusy||isSending||finished;$('action-kind').disabled=!!pending||artBlocking||memoryBusy||finished;$('action-text').disabled=!!pending||artBlocking||memoryBusy||finished;
- if(pending)message('turn-status','Turn '+pending.turn+' · '+pending.completed.length+'/'+pending.total+' branches completed…');
- else if(artBusy)message('turn-status',snapshot.art?.pending?(artBlocking?'Illustration job running; turns resume when it finishes.':'Illustrating in background · you can keep playing.'):'Another campaign is processing.');
+ if(pending)message('turn-status','Thinking · '+pending.completed.length+'/'+pending.total+' Game Masters');
+ else if(artBusy)message('turn-status',snapshot.art?.pending?(artBlocking?'Generating artwork · please wait':'Artwork generating · keep playing'):'Another campaign is processing.');
  else if(memoryBusy)message('turn-status','Memory checks running.');
  else if(snapshot.last_error)message('turn-status',snapshot.last_error,true);
  else if(finished)message('turn-status',c.mode!=='live'?'Archived simulation · read-only.':'Campaign ended. Export results or create another.');
- else message('turn-status',c.turn?'Turn '+c.turn+' saved. Choose your next action.':'Choose an action to begin.');
+ else message('turn-status',c.turn?'Turn '+c.turn+' saved.':'Choose an action and submit.');
  renderMemory(snapshot);
- const focus=$('branch-focus');if(focus.options.length!==c.models.length+1||[...focus.options].slice(1).some((o,i)=>o.value!==c.models[i])){focus.replaceChildren();const all=el('option','All Game Masters');all.value='';focus.append(all);for(const id of c.models){const o=el('option',catalog[id]||id);o.value=id;focus.append(o);}}if(branchFocus&&!c.models.includes(branchFocus))branchFocus='';focus.value=branchFocus; 
- const grid=$('branches');grid.replaceChildren();grid.classList.toggle('focused',!!branchFocus);
+ const focus=$('branch-focus');if(focus.options.length!==c.models.length+1||[...focus.options].slice(1).some((o,i)=>o.value!==c.models[i])){focus.replaceChildren();const all=el('option','All Game Masters');all.value='';focus.append(all);for(const id of c.models){const o=el('option',catalog[id]||id);o.value=id;focus.append(o);}}if(branchFocus&&!c.models.includes(branchFocus))branchFocus='';focus.value=branchFocus;focus.hidden=c.models.length===1;$('story-heading').textContent=c.models.length===1?'Story':'Parallel adventures'; 
+ const grid=$('branches');grid.replaceChildren();grid.classList.toggle('focused',!!branchFocus||c.models.length===1);
  for(const id of c.models){
   if(branchFocus&&id!==branchFocus)continue;
   const b=c.branches[id],s=b.state,last=b.history.at(-1),card=el('article','','panel branch-card');
-  const top=el('div','','section-top'),name=el('div');name.append(el('h3',catalog[id]||id),el('div',id,'model-id'));
+  const top=el('div','','section-top'),name=el('div');name.append(el('h3',catalog[id]||id));name.title=id;
   const label=pending?(pending.completed.includes(id)?'Completed':'Working…'):s.status==='ended'?'Ended':last?(last.status==='ok'?'Ready':last.status.replaceAll('_',' ')):'Ready';
   top.append(name,el('span',label,'status-pill'+(last&&last.status!=='ok'&&!pending?' failed':'')));
   card.append(top);
   const recentArt=(snapshot.art?.events||[]).filter(e=>e.model===id).sort((a,b)=>b.turn-a.turn)[0];
   const picture=recentArt?'/api/campaigns/'+c.id+'/art/event/'+recentArt.index+'/'+recentArt.turn:(snapshot.art?.manifest?'/api/campaigns/'+c.id+'/art/world?generation='+snapshot.art.manifest.generation:null);
-  if(picture){
+  if(picture&&c.models.length>1){
    const artFrame=el('figure','','branch-scene'),image=el('img');image.loading='lazy';image.src=picture;image.alt=recentArt?'Illustrated scene, turn '+recentArt.turn:'Opening scene';
    const link=el('a');link.href=picture;link.target='_blank';link.rel='noopener noreferrer';link.append(image);artFrame.append(link,el('figcaption',recentArt?'Turn '+recentArt.turn+' · '+recentArt.location+(recentArt.turn<c.turn?' · previous illustration':'')+(typeof recentArt.generation_seconds==='number'?' · '+recentArt.generation_seconds.toFixed(1)+' s':''):'Opening world illustration'));card.append(artFrame);
   }
   const state=el('div','','branch-state'),nums=el('div','','state-grid');
+  const worldDetails=el('details','','branch-details');worldDetails.open=worldPanels.get(id)||false;worldDetails.append(el('summary','Character, quests & world'));worldDetails.addEventListener('toggle',()=>{if(worldDetails.isConnected)worldPanels.set(id,worldDetails.open);});
   for(const [label,value] of [['HP',s.hp+' / '+s.max_hp],['Supplies',s.supplies]]){
    const n=el('div');n.append(el('span',label),el('strong',value),bar(label==='HP'?s.hp:s.supplies,label==='HP'?s.max_hp:3,label==='HP'?'health':'supplies'));nums.append(n);
   }
   const loc=el('div');loc.append(el('span','Location','location-label'),el('div',s.location,'location'));
-  state.append(nums,loc,el('div','Inventory: '+s.inventory.join(' · '),'facts'),el('div','Clues: '+(s.clues.join(' · ')||'None yet'),'facts'));card.append(state);
+  state.append(nums,loc);card.append(state);worldDetails.append(el('div','Inventory: '+s.inventory.join(' · '),'facts'),el('div','Clues: '+(s.clues.join(' · ')||'None yet'),'facts'));
   if(s.level){
    const progression=el('div','','combat-panel'),header=el('div','','journal-heading');header.append(el('strong','Level '+s.level),el('span',s.xp+' XP','quest-pill'));progression.append(header,bar(s.level>=5?4:s.xp%4,4,'level-meter'));
    const stamina=el('div','','state-grid');const st=el('div');st.append(el('span','Stamina'),el('strong',s.stamina+' / '+s.max_stamina),bar(s.stamina,s.max_stamina,'stamina-meter'));const healing=el('div');healing.append(el('span','Healing draughts'),el('strong',s.healing_draughts));stamina.append(st,healing);progression.append(stamina);
    if(s.encounter){const foe=el('div','','enemy-card');foe.append(el('div','⚔ Active encounter','enemy-label'),el('strong',s.encounter.name),el('div',s.encounter.description,'journal-note'),el('div','Opponent HP '+s.encounter.hp+' / '+s.encounter.max_hp,'journal-note'),bar(s.encounter.hp,s.encounter.max_hp,'health'));progression.append(foe);}
    if(s.defeated?.length)progression.append(el('div','Encounters won: '+s.defeated.length,'journal-note'));
-   card.append(progression);
+   if(s.encounter){const alert=el('div','','encounter-alert');alert.append(el('strong','⚔ '+s.encounter.name),el('span','HP '+s.encounter.hp+'/'+s.encounter.max_hp));card.append(alert);}
+   worldDetails.append(progression);
   }
-  if(s.quests||s.npcs)card.append(worldJournal(s));if(s.gear)card.append(advancedPanel(s));
+  if(s.quests||s.npcs)worldDetails.append(worldJournal(s));if(s.gear)worldDetails.append(advancedPanel(s));
   const log=el('div','','turn-log');
   if(!last){log.append(el('p','Awaiting the first player action.','muted'));}
   for(const row of (historyOpen?b.history:b.history.slice(-1))){
    const entry=el('div','','turn-entry');
    entry.append(el('p','TURN '+row.turn+(row.simulated?' · DEMO':''),'turn-meta'),el('p',row.action.kind+' · '+row.action.text,'action-summary'),el('p',row.mechanics.summary,'outcome'),el('p',row.narrative,'narration'));
-   if(row.accepted_event)entry.append(el('p','Accepted '+row.accepted_event.kind+': '+(row.accepted_event.target?row.accepted_event.target+' — ':'')+row.accepted_event.detail,'outcome'));
+   const turnDetails=el('details','','turn-details');turnDetails.append(el('summary','Turn details'));
+   if(row.accepted_event)turnDetails.append(el('p','Accepted '+row.accepted_event.kind+': '+(row.accepted_event.target?row.accepted_event.target+' — ':'')+row.accepted_event.detail,'outcome'));
    if(row.error)entry.append(el('p',row.error,'problem'));
    if(['ok','rule_violation'].includes(row.status)&&c.mode==='live'){
     const generated=snapshot.art?.events?.find(e=>e.model===id&&e.turn===row.turn);
     if(generated&&(!recentArt||generated.turn!==recentArt.turn)){const fig=el('figure','','event-art'),img=el('img');img.loading='lazy';img.src='/api/campaigns/'+c.id+'/art/event/'+generated.index+'/'+generated.turn;img.alt='Generated illustration: '+(generated.target||generated.detail);fig.append(img,el('figcaption',generated.target||generated.detail));entry.append(fig);}
     else if(!generated&&(snapshot.art?.events?.length||0)<(snapshot.art?.event_limit||600)){const button=el('button','Illustrate this turn','quiet event-art-button');button.type='button';button.disabled=!!pending||artBusy;button.onclick=()=>illustrateEvent(id,row.turn);entry.append(button);}
    }
-   if(row.latency_seconds!==null)entry.append(el('p',row.latency_seconds.toFixed(3)+' s · '+row.status.replaceAll('_',' '),'action-summary'));
+   if(row.latency_seconds!==null)turnDetails.append(el('p',row.latency_seconds.toFixed(3)+' s · '+row.status.replaceAll('_',' '),'action-summary'));
+   if(turnDetails.children.length>1)entry.append(turnDetails);
    if(row===last&&row.choices.length&&!pending&&!finished){
     const choices=el('div','','choices');
-    for(const choice of row.choices){const b=el('button',choice);b.type='button';b.onclick=()=>{$('action-text').value=choice;$('action-kind').focus();message('turn-status','Suggested action copied. Choose its mechanical type and submit.');};choices.append(b);}
+    for(const choice of row.choices){const b=el('button',choice);b.type='button';b.onclick=()=>{$('action-text').value=choice;$('action-text').focus();message('turn-status','Review your action, then submit.');};choices.append(b);}
     entry.append(choices);
    }
    log.append(entry);
   }
-  card.append(log);grid.append(card);
+  card.append(log,worldDetails);grid.append(card);
  }
- $('diagnostic-note').textContent=c.mode==='demo'?'Scripted fixture results only. Timings do not represent LLM performance.':'Structured output, explicit event-validation failures and request timing. These are not scores of narrative quality.';
+ $('diagnostic-note').textContent=c.mode==='demo'?'Scripted fixture results only. Timings do not represent LLM performance.':'Output validity and request timing, not narrative quality.';
  $('metrics').replaceChildren();
  for(const r of metrics){
   const row=el('tr');for(const v of [catalog[r.model]||r.model,r.attempted,r.valid_json,r.rule_violations,r.invalid_outputs,r.inference_errors,r.accepted_events,r.mean_latency_seconds===null?'—':r.mean_latency_seconds.toFixed(3)+' s'])row.append(el('td',v));$('metrics').append(row);
@@ -419,7 +456,7 @@ $('action-form').onsubmit=async ev=>{
  finally{isSending=false;}
  if(token===selectionToken)await loadSnapshot(token);
 };
-$('toggle-history').onclick=()=>{historyOpen=!historyOpen;$('toggle-history').textContent=historyOpen?'Show latest turn':'Show full history';$('toggle-history').setAttribute('aria-pressed',String(historyOpen));if(current)render(current);};
+$('toggle-history').onclick=()=>{historyOpen=!historyOpen;$('toggle-history').textContent=historyOpen?'Latest turn':'History';$('toggle-history').setAttribute('aria-pressed',String(historyOpen));if(current)render(current);};
 $('export').onclick=async()=>{
  if(!current)return;
  const snapshot=current,id=snapshot.campaign.id;

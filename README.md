@@ -1,6 +1,8 @@
-# LLM Dungeon Council · v0.8.1
+# LLM Dungeon Council · v0.8.2
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
+
+**Interface (v0.8.2):** New campaign, Adventure and Research are separate views. New story campaigns choose one Game Master; existing multi-model campaigns and multi-model benchmarks remain supported. Advanced settings, world details and queue entries are expandable. The single-player view displays the most recent generated scene at full aspect ratio, with a full-size image link.
 
 **Research question:** How effectively can small, locally deployed language models manage complex, persistent and interactive narrative environments?
 
