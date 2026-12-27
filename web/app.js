@@ -109,7 +109,7 @@ $('create-form').onsubmit=async ev=>{
  ev.preventDefault();if(isLoading||chosen.size!==1){message('create-status','Choose one installed Game Master.',true);return;}
  isLoading=true;$('create').disabled=true;message('create-status','Creating campaign…');
  try{
-  const x=await api('/api/campaigns','POST',{title:$('title').value,scenario:$('scenario').value,location:$('location').value,mode:$('mode').value,seed:Number($('seed').value),concurrency:Number($('concurrency').value),models:[...chosen],character_name:$('character-name').value,archetype:$('archetype').value,appearance:$('appearance').value,quest_title:$('quest-title').value,quest_objective:$('quest-objective').value,npc_name:$('npc-name').value,npc_description:$('npc-description').value,difficulty:$('difficulty').value,illustrations:{mode:$('art-mode').value,refine:$('refine-art').checked,quality:$('art-quality').value,backend:$('art-backend').value,scope:$('art-scope').value,background:$('background-art').checked,reuse:$('reuse-art').checked}});
+  const x=await api('/api/campaigns','POST',{title:$('title').value,scenario:$('scenario').value,location:$('location').value,mode:$('mode').value,seed:Number($('seed').value),concurrency:Number($('concurrency').value),models:[...chosen],character_name:$('character-name').value,archetype:$('archetype').value,appearance:$('appearance').value,quest_title:$('quest-title').value,quest_objective:$('quest-objective').value,npc_name:$('npc-name').value,npc_description:$('npc-description').value,difficulty:$('difficulty').value,narration:$('narration-style').value,illustrations:{mode:$('art-mode').value,refine:$('refine-art').checked,quality:$('art-quality').value,backend:$('art-backend').value,scope:$('art-scope').value,background:$('background-art').checked,reuse:$('reuse-art').checked,turn_images:$('art-turn-images').value}});
   message('create-status','Campaign saved.');await openCampaign(x.campaign.id);
  }catch(e){message('create-status',e.message,true);}
  finally{isLoading=false;selectionChanged();}
@@ -184,7 +184,7 @@ async function initializeBenchmarks(){
 function stopPoll(){if(poll!==null){clearTimeout(poll);poll=null;}}
 async function openCampaign(id){
  stopPoll();activeId=id;current=null;worldPanels.clear();historyOpen=false;screen='play';$('toggle-history').textContent='History';$('toggle-history').setAttribute('aria-pressed','false');
- const token=++selectionToken;branchFocus='';$('send').disabled=true;
+ const token=++selectionToken;branchFocus='';$('action-kind').value='auto';$('manual-action-controls').open=false;$('send').disabled=true;
  $('review-panel').hidden=true;$('research-summary').hidden=true;setBlindUI(false);$('review-toggle').textContent='Open blind review';$('reveal-research').textContent='Show model comparison';$('review-cards').replaceChildren();message('review-status','');message('turn-status','Loading…');
  try{localStorage.setItem('dungeon-active',id);}catch(_){}
  await loadSnapshot(token);await listCampaigns();if(token===selectionToken&&screen==='play')window.scrollTo(0,0);
@@ -205,7 +205,10 @@ async function loadSnapshot(token=selectionToken){
 }
 
 function bar(value,max,cls=''){const p=el('progress','',cls);p.max=max;p.value=value;p.setAttribute('aria-label',cls||'Progress');return p;}
-function artwork(id,url){const img=$(id),link=$(id+'-link');img.hidden=!url;link.hidden=!url;link.parentElement.classList.toggle('no-art',!url);if(url){if(img.getAttribute('src')!==url)img.src=url;link.href=url;}else{img.removeAttribute('src');link.removeAttribute('href');}}
+function artwork(id,url){const img=$(id),frame=$(id+'-frame');img.hidden=!url;frame.hidden=!url;if(url){if(img.getAttribute('src')!==url)img.src=url;}else img.removeAttribute('src');}
+function eventArtUrl(c,e){return '/api/campaigns/'+c.id+'/art/event/'+e.index+'/'+e.turn+(e.role==='action'?'/action':'');}
+function eventFigure(c,e){const fig=el('figure','','event-art'),img=el('img');img.loading='lazy';img.src=eventArtUrl(c,e);img.alt=e.role==='action'?'Your action':'GM response';fig.append(img,el('figcaption',img.alt));return fig;}
+
 const stats=[['wits','✧','Wits','investigate'],['presence','♧','Presence','talk'],['agility','➶','Agility','travel'],['might','⚔','Might','challenge']];
 function formatDuration(seconds){
  if(!Number.isFinite(seconds)||seconds<0)return '—';
@@ -256,24 +259,31 @@ function renderHero(c,art,pending){
   const option=[...$('action-kind').options].find(o=>o.value===action);if(option)option.textContent=action[0].toUpperCase()+action.slice(1)+' · +'+v;
  }
  const combatRules=['lantern-rules-v3','lantern-rules-v4'].includes(c.rules),advanced=c.rules==='lantern-rules-v4';
- for(const option of $('action-kind').options){if(['fight','guard','flee','heal'].includes(option.value))option.hidden=option.disabled=!combatRules;else if(['buy','sell','equip'].includes(option.value))option.hidden=option.disabled=!advanced;}
- if($('action-kind').selectedOptions[0]?.disabled)$('action-kind').value='investigate';
+ for(const option of $('action-kind').options){if(['fight','guard','flee','heal'].includes(option.value))option.hidden=option.disabled=!combatRules;else if(['buy','sell','equip','routine'].includes(option.value))option.hidden=option.disabled=!advanced;else if(option.value==='auto')option.hidden=option.disabled=!(advanced&&c.mode==='live'&&c.models.length===1);}
+ if($('action-kind').selectedOptions[0]?.disabled){$('action-kind').value='investigate';$('manual-action-controls').open=true;}
  const cfg=c.illustrations||{};const mode=cfg.mode||(cfg.auto_events?'balanced':'performance');
  $('active-art-mode').value=mode;$('active-art-mode').disabled=!!pending||!!art?.busy||c.mode!=='live';
  const settingsKey=c.id+JSON.stringify(cfg);
  if(imageSettingsKey!==settingsKey){
   imageSettingsKey=settingsKey;$('active-art-backend').value=cfg.backend||'webui';qualityOptions($('active-art-quality'),cfg.backend||'webui',cfg.quality);
-  $('active-art-scope').value=cfg.scope||'all';$('active-art-background').checked=!!cfg.background;$('active-art-reuse').checked=!!cfg.reuse;
+  $('active-art-turn-images').value=cfg.turn_images||'scene';$('active-art-scope').value=cfg.scope||'all';$('active-art-background').checked=!!cfg.background;$('active-art-reuse').checked=!!cfg.reuse;
  }
  $('save-art-settings').disabled=!!art?.busy||c.mode!=='live';
  updateTrade();
  const local=art?.source==='local-generated'&&art.manifest;
  const base='/api/campaigns/'+c.id+'/art/';
- const currentScene=c.models.length===1?(art?.events||[]).filter(e=>e.model===c.models[0]).sort((a,b)=>b.turn-a.turn)[0]:null;
- artwork('scene-art',currentScene?base+'event/'+currentScene.index+'/'+currentScene.turn:local?base+'world?generation='+art.manifest.generation:null);
+ const branchArt=c.models.length===1?(art?.events||[]).filter(e=>e.model===c.models[0]):[];
+ const latest=branchArt.length?Math.max(...branchArt.map(e=>e.turn)):0;
+ const actionArt=branchArt.find(e=>e.turn===latest&&e.role==='action');
+ const currentScene=branchArt.find(e=>e.turn===latest&&e.role!=='action');
+ artwork('action-art',actionArt?eventArtUrl(c,actionArt):null);
+ artwork('scene-art',currentScene?eventArtUrl(c,currentScene):!latest&&local?base+'world?generation='+art.manifest.generation:null);
+ $('scene-art-label').textContent=currentScene?'GM response':'World';
  artwork('portrait-art',local?base+'portrait?generation='+art.manifest.generation:null);
+ $('scene-art-frame').closest('.scene-visual').classList.toggle('no-art',$('scene-art-frame').hidden&&$('action-art-frame').hidden);
+ $('portrait-art-frame').closest('.hero-panel').classList.toggle('no-art',!local);
  $('art-caption').textContent=local?'Generated locally · '+(art.manifest.provider==='local-openvino'?'OpenVINO':'WebUI')+(art.manifest.generation_seconds?' · '+(art.manifest.generation_seconds.world+art.manifest.generation_seconds.portrait).toFixed(1)+' s':''):art?.pending?'Creating artwork…':mode==='performance'?'Automatic art off':'No artwork yet';
- if(currentScene)$('art-caption').textContent='Turn '+currentScene.turn+' · '+currentScene.location+(currentScene.turn<c.turn?' · previous scene':'')+(Number.isFinite(currentScene.generation_seconds)?' · '+currentScene.generation_seconds.toFixed(1)+' s':'');
+ if(latest)$('art-caption').textContent='Turn '+latest+' · '+(currentScene||actionArt).location+(latest<c.turn?' · previous scene':!currentScene?' · response image pending':'');
  $('generate-art').disabled=!!pending||!!art?.busy||isArtSending||isSending||c.mode!=='live';
  $('stop-art').hidden=!art?.pending;$('stop-art').disabled=!!art?.pending?.stop;
  $('art-job-progress').hidden=!art?.pending;
@@ -338,7 +348,7 @@ $('active-art-mode').onchange=async()=>{
 $('active-art-backend').onchange=()=>qualityOptions($('active-art-quality'),$('active-art-backend').value);
 $('save-art-settings').onclick=async()=>{
  if(!current)return;
- try{await api('/api/campaigns/'+activeId+'/art/settings','POST',{...current.campaign.illustrations,mode:$('active-art-mode').value,backend:$('active-art-backend').value,quality:$('active-art-quality').value,scope:$('active-art-scope').value,background:$('active-art-background').checked,reuse:$('active-art-reuse').checked});imageSettingsKey=null;await loadSnapshot();}
+ try{await api('/api/campaigns/'+activeId+'/art/settings','POST',{...current.campaign.illustrations,mode:$('active-art-mode').value,backend:$('active-art-backend').value,quality:$('active-art-quality').value,scope:$('active-art-scope').value,background:$('active-art-background').checked,reuse:$('active-art-reuse').checked,turn_images:$('active-art-turn-images').value});imageSettingsKey=null;await loadSnapshot();}
  catch(e){message('art-status',e.message,true);}
 };
 function advancedPanel(s){
@@ -377,12 +387,12 @@ function render(snapshot){
  $('turn-count').textContent=c.turn;$('model-count').textContent=c.models.length;$('campaign-seed').textContent=c.seed;
  const finished=c.mode!=='live'||Object.values(c.branches).every(b=>b.state.status==='ended')||c.turn>=100;
  $('send').disabled=!!pending||artBlocking||memoryBusy||isSending||finished;$('action-kind').disabled=!!pending||artBlocking||memoryBusy||finished;$('action-text').disabled=!!pending||artBlocking||memoryBusy||finished;
- if(pending)message('turn-status','Thinking · '+pending.completed.length+'/'+pending.total+' Game Masters');
+ if(pending)message('turn-status',pending.phase==='interpreting'?'Interpreting action…':'Game Master is responding…');
  else if(artBusy)message('turn-status',snapshot.art?.pending?(artBlocking?'Generating artwork · please wait':'Artwork generating · keep playing'):'Another campaign is processing.');
  else if(memoryBusy)message('turn-status','Memory checks running.');
  else if(snapshot.last_error)message('turn-status',snapshot.last_error,true);
  else if(finished)message('turn-status',c.mode!=='live'?'Archived simulation · read-only.':'Campaign ended. Export results or create another.');
- else message('turn-status',c.turn?'Turn '+c.turn+' saved.':'Choose an action and submit.');
+ else message('turn-status',c.turn?'Turn '+c.turn+' saved.':'Describe your action.');
  renderMemory(snapshot);
  const focus=$('branch-focus');if(focus.options.length!==c.models.length+1||[...focus.options].slice(1).some((o,i)=>o.value!==c.models[i])){focus.replaceChildren();const all=el('option','All Game Masters');all.value='';focus.append(all);for(const id of c.models){const o=el('option',catalog[id]||id);o.value=id;focus.append(o);}}if(branchFocus&&!c.models.includes(branchFocus))branchFocus='';focus.value=branchFocus;focus.hidden=c.models.length===1;$('story-heading').textContent=c.models.length===1?'Story':'Parallel adventures'; 
  const grid=$('branches');grid.replaceChildren();grid.classList.toggle('focused',!!branchFocus||c.models.length===1);
@@ -393,11 +403,11 @@ function render(snapshot){
   const label=pending?(pending.completed.includes(id)?'Completed':'Working…'):s.status==='ended'?'Ended':last?(last.status==='ok'?'Ready':last.status.replaceAll('_',' ')):'Ready';
   top.append(name,el('span',label,'status-pill'+(last&&last.status!=='ok'&&!pending?' failed':'')));
   card.append(top);
-  const recentArt=(snapshot.art?.events||[]).filter(e=>e.model===id).sort((a,b)=>b.turn-a.turn)[0];
+  const recentArt=(snapshot.art?.events||[]).filter(e=>e.model===id&&e.role!=='action').sort((a,b)=>b.turn-a.turn)[0];
   const picture=recentArt?'/api/campaigns/'+c.id+'/art/event/'+recentArt.index+'/'+recentArt.turn:(snapshot.art?.manifest?'/api/campaigns/'+c.id+'/art/world?generation='+snapshot.art.manifest.generation:null);
   if(picture&&c.models.length>1){
    const artFrame=el('figure','','branch-scene'),image=el('img');image.loading='lazy';image.src=picture;image.alt=recentArt?'Illustrated scene, turn '+recentArt.turn:'Opening scene';
-   const link=el('a');link.href=picture;link.target='_blank';link.rel='noopener noreferrer';link.append(image);artFrame.append(link,el('figcaption',recentArt?'Turn '+recentArt.turn+' · '+recentArt.location+(recentArt.turn<c.turn?' · previous illustration':'')+(typeof recentArt.generation_seconds==='number'?' · '+recentArt.generation_seconds.toFixed(1)+' s':''):'Opening world illustration'));card.append(artFrame);
+   artFrame.append(image,el('figcaption',recentArt?'Turn '+recentArt.turn+' · '+recentArt.location+(recentArt.turn<c.turn?' · previous illustration':'')+(typeof recentArt.generation_seconds==='number'?' · '+recentArt.generation_seconds.toFixed(1)+' s':''):'Opening world illustration'));card.append(artFrame);
   }
   const state=el('div','','branch-state'),nums=el('div','','state-grid');
   const worldDetails=el('details','','branch-details');worldDetails.open=worldPanels.get(id)||false;worldDetails.append(el('summary','Character, quests & world'));worldDetails.addEventListener('toggle',()=>{if(worldDetails.isConnected)worldPanels.set(id,worldDetails.open);});
@@ -419,20 +429,24 @@ function render(snapshot){
   if(!last){log.append(el('p','Awaiting the first player action.','muted'));}
   for(const row of (historyOpen?b.history:b.history.slice(-1))){
    const entry=el('div','','turn-entry');
-   entry.append(el('p','TURN '+row.turn+(row.simulated?' · DEMO':''),'turn-meta'),el('p',row.action.kind+' · '+row.action.text,'action-summary'),el('p',row.mechanics.summary,'outcome'),el('p',row.narrative,'narration'));
-   const turnDetails=el('details','','turn-details');turnDetails.append(el('summary','Turn details'));
+   entry.append(el('p','TURN '+row.turn+(row.simulated?' · DEMO':''),'turn-meta'),el('p',row.action.text,'action-summary'),el('p',row.display_narrative||row.narrative,'narration'));
+   if(Number.isInteger(row.mechanics.roll)){const result=el('p',(row.mechanics.success?'Success':'Failed')+' · d20 '+row.mechanics.roll+(Number.isInteger(row.mechanics.modifier)?' + '+row.mechanics.modifier:''),'roll-result');entry.insertBefore(result,entry.lastChild);}else if(row.action.kind==='routine'){entry.insertBefore(el('p',row.mechanics.success?'No roll needed':'Action blocked','roll-result'),entry.lastChild);}
+   const turnDetails=el('details','','turn-details');turnDetails.append(el('summary','Turn details'),el('p',row.action.kind+' · '+row.mechanics.summary,'outcome'));if(row.display_narrative&&row.display_narrative!==row.narrative)turnDetails.append(el('p',row.narrative,'narration'));
    if(row.accepted_event)turnDetails.append(el('p','Accepted '+row.accepted_event.kind+': '+(row.accepted_event.target?row.accepted_event.target+' — ':'')+row.accepted_event.detail,'outcome'));
    if(row.error)entry.append(el('p',row.error,'problem'));
    if(['ok','rule_violation'].includes(row.status)&&c.mode==='live'){
-    const generated=snapshot.art?.events?.find(e=>e.model===id&&e.turn===row.turn);
-    if(generated&&(!recentArt||generated.turn!==recentArt.turn)){const fig=el('figure','','event-art'),img=el('img');img.loading='lazy';img.src='/api/campaigns/'+c.id+'/art/event/'+generated.index+'/'+generated.turn;img.alt='Generated illustration: '+(generated.target||generated.detail);fig.append(img,el('figcaption',generated.target||generated.detail));entry.append(fig);}
-    else if(!generated&&(snapshot.art?.events?.length||0)<(snapshot.art?.event_limit||600)){const button=el('button','Illustrate this turn','quiet event-art-button');button.type='button';button.disabled=!!pending||artBusy;button.onclick=()=>illustrateEvent(id,row.turn);entry.append(button);}
+    const generated=(snapshot.art?.events||[]).filter(e=>e.model===id&&e.turn===row.turn);
+    const latestArt=Math.max(0,...(snapshot.art?.events||[]).filter(e=>e.model===id).map(e=>e.turn));
+    if(generated.length&&(c.models.length>1||row.turn!==latestArt)){const pictures=el('div','','scene-pictures');for(const e of generated)pictures.append(eventFigure(c,e));entry.append(pictures);}
+    const expected=c.illustrations?.turn_images==='pair'?2:1;
+    if(generated.length<expected&&(snapshot.art?.events?.length||0)<(snapshot.art?.event_limit||600)){const button=el('button',generated.length?'Illustrate missing image':'Illustrate this turn','quiet event-art-button');button.type='button';button.disabled=!!pending||artBusy;button.onclick=()=>illustrateEvent(id,row.turn);entry.append(button);}
+
    }
    if(row.latency_seconds!==null)turnDetails.append(el('p',row.latency_seconds.toFixed(3)+' s · '+row.status.replaceAll('_',' '),'action-summary'));
    if(turnDetails.children.length>1)entry.append(turnDetails);
    if(row===last&&row.choices.length&&!pending&&!finished){
     const choices=el('div','','choices');
-    for(const choice of row.choices){const b=el('button',choice);b.type='button';b.onclick=()=>{$('action-text').value=choice;$('action-text').focus();message('turn-status','Review your action, then submit.');};choices.append(b);}
+    for(const [i,choice] of row.choices.entries()){const b=el('button',row.choice_labels?.[i]||choice);b.title=choice;b.type='button';b.onclick=()=>{$('action-text').value=choice;$('action-text').focus();message('turn-status','Review your action, then submit.');};choices.append(b);}
     entry.append(choices);
    }
    log.append(entry);
@@ -448,7 +462,7 @@ function render(snapshot){
 $('action-form').onsubmit=async ev=>{
  ev.preventDefault();if(!current||current.pending||(current.art?.blocking??current.art?.busy)||isArtSending||isSending)return;
  const id=activeId,token=selectionToken;
- isSending=true;$('send').disabled=true;message('turn-status','Submitting shared action…');
+ isSending=true;$('send').disabled=true;message('turn-status','Submitting action…');
  try{
   await api('/api/campaigns/'+id+'/turn','POST',{kind:$('action-kind').value,text:$('action-text').value,expected_turn:current.campaign.turn,art_model:branchFocus||current.campaign.models[0],...(['buy','sell','equip'].includes($('action-kind').value)?{item_id:$('trade-item').value}:{})});
   if(token===selectionToken){$('action-text').value='';}

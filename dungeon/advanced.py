@@ -7,7 +7,7 @@ import re
 from . import engine, world, combat
 
 RULES_VERSION = "lantern-rules-v4"
-ACTIONS = (*combat.ACTIONS, "buy", "sell", "equip")
+ACTIONS = (*combat.ACTIONS, "buy", "sell", "equip", "routine")
 TRADE = ("buy", "sell", "equip")
 EXTRA_EVENTS = ("npc_goal", "npc_move", "merchant")
 SCHEMA = copy.deepcopy(combat.SCHEMA)
@@ -98,7 +98,11 @@ def trade(s,kind,item_id):
 def resolve(state,seed,turn,kind,item_id=None):
     if kind not in ACTIONS or type(seed) is not int or type(turn) is not int or turn!=state["turn"]+1:
         raise ValueError("Invalid action or turn.")
-    if kind in TRADE:
+    if kind=="routine":
+        s=copy.deepcopy(state);s["turn"]=turn
+        blocked=s["status"]!="active" or bool(s["encounter"])
+        m=combat.outcome(kind,success=not blocked,summary="No check needed." if not blocked else "Routine action blocked during an encounter or ended adventure.")
+    elif kind in TRADE:
         s=copy.deepcopy(state);s["turn"]=turn
         m=trade(s,kind,item_id) if s["status"]=="active" else combat.outcome(kind,summary="Adventure already ended.")
     else:

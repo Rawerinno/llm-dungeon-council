@@ -5,6 +5,9 @@ import concurrent.futures
 import threading
 import time
 import uuid
+import re
+import json
+import textwrap
 from datetime import datetime, timezone
 from . import __version__, engine, ollama, world, combat, advanced
 from .art import settings as illustration_settings
@@ -35,17 +38,42 @@ def create(payload, environment=None, rules_version=None):
         missing = [m for m in models if not env["models"][m]["installed"]]
         if missing:
             raise ValueError("Install selected models first: " + ", ".join(missing))
+    narration=payload.get("narration","detailed")
+    if narration not in ("concise","detailed"):
+        raise ValueError("Choose concise or detailed narration.")
     hero = world.character(payload)
     blueprint = world.blueprint(payload, scenario, location)
     rules = combat if rules_version == combat.RULES_VERSION else advanced
     level = advanced.difficulty(payload.get("difficulty","adaptive"))
-    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": rules.RULES_VERSION, "difficulty":level, "character": hero, "starting_world": blueprint, "illustrations": illustration_settings(payload),
+    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": rules.RULES_VERSION, "difficulty":level, "narration":narration, "character": hero, "starting_world": blueprint, "illustrations": illustration_settings(payload),
             "id": uuid.uuid4().hex, "title": title, "scenario": scenario, "mode": mode,
             "seed": seed, "concurrency": concurrency, "models": models, "environment": env,
-            "inference_settings": {"temperature": 0.5, "context_tokens": 8192, "output_tokens": 640,
+            "inference_settings": {"temperature": 0.5, "context_tokens": 8192, "output_tokens": 480 if narration=="concise" else 640, "narration":narration,
                                    "keep_alive_seconds": 0, "recent_history_turns": 4 if rules is advanced else 6, "retrieved_memory_records": 12 if rules is advanced else 0, "seed_policy": "campaign seed + turn"},
             "created": now(), "updated": now(), "turn": 0, "actions": [], "branches": {
                 m: {"state": rules.initial_state(location, hero, blueprint, level) if rules is advanced else rules.initial_state(location,hero,blueprint), "history": []} for m in models}}
+
+def concise_text(text, sentences=3, words=45, chars=360):
+    """Display-only safety net: preserve original response in archive and research."""
+    normalized=" ".join(text.split())
+    parts=re.split(r"(?<=[.!?])\s+",normalized)
+    visible=" ".join(parts[:sentences])
+    truncated=len(parts)>sentences
+    if len(visible.split())>words:
+        visible=" ".join(visible.split()[:words]);truncated=True
+    if len(visible)>chars:
+        return textwrap.shorten(visible,width=chars,placeholder="…")
+    return visible+("…" if truncated and not visible.endswith(("!","?",".")) else "")
+
+def narration_prompt(system, prompt, style):
+    if style!="concise":return system,prompt
+    value=json.loads(prompt);value["narration_style"]="concise"
+    system+=(" BREVITY IS ESSENTIAL: narrate in 2–3 short, easy English sentences, at most 45 words and 360 characters. "
+             "Focus on one clear result and one vivid detail. Avoid explaining dice or repeating engine numbers; the UI shows them. "
+             "Give 2 or 3 optional action suggestions, each 3–6 words (at most 54 characters), using plain English. "
+             "No headings, flowery exposition or long dialogue. The player can freely type any other action.")
+    return system,json.dumps(value,ensure_ascii=False)
+
 
 def run_branch(campaign, model, action, generate=ollama.generate):
     branch = campaign["branches"][model]
@@ -64,6 +92,7 @@ def run_branch(campaign, model, action, generate=ollama.generate):
                 raw = rules.demo_response(campaign, branch, action, mechanics, state)
             else:
                 system, prompt = rules.prompt_payload(campaign, branch, action, mechanics, state)
+                system,prompt=narration_prompt(system,prompt,campaign.get("narration","detailed"))
                 raw, tokens = generate(model, system, prompt, campaign["seed"] + turn)
             output = rules.parse_output(raw)
             narrative, choices, proposal = output["narrative"], output["choices"], output["event"]
@@ -80,12 +109,14 @@ def run_branch(campaign, model, action, generate=ollama.generate):
             narrative = "No valid narration was received. The engine outcome is still recorded."
     latency = round(time.perf_counter() - started, 3) if status != "skipped" else None
     return {"turn": turn, "action": copy.deepcopy(action), "state": state, "mechanics": mechanics,
-            "narrative": narrative, "choices": choices, "proposed_event": proposal,
+            "narrative": narrative, "choices": choices,
+            **({"display_narrative":concise_text(narrative),"choice_labels":[concise_text(c,1,6,54) for c in choices]} if campaign.get("narration")=="concise" else {}),
+            "proposed_event": proposal,
             "accepted_event": accepted, "status": status, "error": error, "latency_seconds": latency,
             "tokens": tokens, "simulated": campaign["mode"] == "demo"}
 
 def validate_action(payload):
-    if not isinstance(payload, dict) or payload.get("kind") not in advanced.ACTIONS:
+    if not isinstance(payload, dict) or payload.get("kind") not in (*advanced.ACTIONS,"auto"):
         raise ValueError("Choose a supported action type.")
     a={"kind": payload["kind"], "text": engine.text(payload.get("text"), "Player action", 1, 600)}
     if a["kind"] in advanced.TRADE:
@@ -111,8 +142,8 @@ def metrics(campaign):
 
 class Manager:
     """One shared turn at a time across the local app; SQLite stores completed turns."""
-    def __init__(self, store, generate=ollama.generate, status=ollama.status):
-        self.store, self.generate, self.status = store, generate, status
+    def __init__(self, store, generate=ollama.generate, status=ollama.status, classify=ollama.classify_action):
+        self.store, self.generate, self.status, self.classify = store, generate, status, classify
         self.lock = threading.Lock()
         self.pending = None
         self.art_pending = None
@@ -149,7 +180,10 @@ class Manager:
             if campaign is None:
                 raise LookupError("Campaign not found.")
             allowed={advanced.RULES_VERSION:advanced.ACTIONS,combat.RULES_VERSION:combat.ACTIONS}.get(campaign.get("rules"),engine.ACTIONS)
-            if action["kind"] not in allowed:
+            if action["kind"]=="auto":
+                if batch_id or campaign["mode"]!="live" or campaign["rules"]!=advanced.RULES_VERSION or len(campaign["models"])!=1:
+                    raise ValueError("Automatic intent is available for single-model live adventures.")
+            elif action["kind"] not in allowed:
                 raise ValueError("This archived campaign uses an older ruleset.")
             if payload.get("expected_turn") != campaign["turn"] or type(payload.get("expected_turn")) is not int:
                 raise ValueError("Campaign changed. Refresh before sending another action.")
@@ -160,7 +194,7 @@ class Manager:
             self.last_errors.pop(ident, None)
             focus=payload.get("art_model")
             if focus not in campaign["models"]:focus=None
-            self.pending = {"campaign": ident, "art_model":focus, "turn": campaign["turn"] + 1, "total": len(campaign["models"]), "completed": []}
+            self.pending = {"campaign": ident, "art_model":focus, "turn": campaign["turn"] + 1, "total": len(campaign["models"]), "completed": [], "phase":"interpreting" if action["kind"]=="auto" else "narrating"}
             pending = copy.deepcopy(self.pending)
             threading.Thread(target=self._run, args=(campaign, action), daemon=True).start()
         return pending
@@ -168,6 +202,18 @@ class Manager:
         ident, expected = campaign["id"], campaign["turn"]
         started = time.perf_counter()
         try:
+            if action["kind"]=="auto":
+                try:
+                    classified=self.classify(campaign["models"][0],campaign,action["text"],campaign["seed"]+expected+1)
+                    # Validate again even when a test adapter or custom classifier is used.
+                    resolved=validate_action({"text":action["text"],**classified})
+                    if resolved["kind"]=="auto":raise ValueError("Recursive auto intent.")
+                    action={**resolved,"input_kind":"auto","classification_seconds":round(time.perf_counter()-started,3)}
+                except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError):
+                    with self.lock:
+                        self.last_errors[ident]="Could not interpret that action. Try clearer wording or choose an action type in Advanced controls."
+                    return
+                with self.lock:self.pending["phase"]="narrating"
             rows = {}
             with concurrent.futures.ThreadPoolExecutor(max_workers=campaign["concurrency"]) as pool:
                 tasks = {pool.submit(run_branch, campaign, model, action, self.generate): model for model in campaign["models"]}

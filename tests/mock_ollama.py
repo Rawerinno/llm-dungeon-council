@@ -21,7 +21,11 @@ class Handler(BaseHTTPRequestHandler):
         b=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         props=b.get("format",{}).get("properties",{})
         prompt=json.loads(b["messages"][-1]["content"])
-        if "answer" in props:
+        if "kind" in props and "item_id" in props:
+            text=prompt["player_action"].lower()
+            kind="rest" if "rest" in text else "travel" if "cross" in text or "travel" in text else "routine" if "wave" in text else "investigate"
+            content={"kind":kind,"item_id":""}
+        elif "answer" in props:
             content={"answer":prompt["memory"][0]["detail"]}
         elif "world" in props:
             content={"world":"A cinematic fantasy world.","portrait":"A cinematic portrait."}
@@ -30,7 +34,7 @@ class Handler(BaseHTTPRequestHandler):
             event={"kind":"none","target":"","detail":""}
             if action["kind"]=="travel" and "location" in outcome["allowed_events"]:
                 event={"kind":"location","target":"","detail":"Nearby passage"}
-            content={"narrative":"The lantern casts a warm glow. "+outcome["summary"],
+            content={"narrative":"The lantern casts a warm glow." if prompt.get("narration_style")=="concise" else "The lantern casts a warm glow. "+outcome["summary"],
                      "choices":["Look around","Continue carefully"],"event":event}
         self.reply({"message":{"content":json.dumps(content)},"done_reason":"stop","prompt_eval_count":200,"eval_count":50})
 
