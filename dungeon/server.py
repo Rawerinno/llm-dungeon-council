@@ -5,8 +5,8 @@ import json
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
-from . import __version__, engine, ollama, world, combat
+from urllib.parse import urlsplit, parse_qs
+from . import __version__, engine, ollama, world, combat, research
 from .art import ArtManager
 from .campaigns import Manager
 from .store import Store
@@ -20,6 +20,7 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/art/rowan.webp": ("art/rowan.webp", "image/webp")}
 CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn)?$")
 ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|stop))?$")
+RESEARCH = re.compile(r"^/api/campaigns/([0-9a-f]{32})/(review|research|research.csv)$")
 EVENT_ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art/event/([0-5])/([1-9][0-9]{0,2})$")
 
 def handler_for(manager, status=ollama.status, launch_token=None, art_generator=None, art_probe=None):
@@ -102,6 +103,20 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                     if data is not None:
                         return self.respond(200, data, "image/png")
                 return self.error(404, "Artwork not found.")
+            if match := RESEARCH.fullmatch(path):
+                c = manager.store.get(match.group(1))
+                if c is None:
+                    return self.error(404, "Campaign not found.")
+                ratings = manager.store.ratings(c["id"])
+                if match.group(2) == "research.csv":
+                    return self.respond(200, research.to_csv(c,ratings), "text/csv; charset=utf-8")
+                if match.group(2) == "research":
+                    return self.respond(200, {"summary":research.summary(c,ratings),"ratings":ratings})
+                try:
+                    turn = int(parse_qs(urlsplit(self.path).query).get("turn",["0"])[0])
+                    return self.respond(200, research.review(c,turn,ratings))
+                except (ValueError,TypeError):
+                    return self.error(400,"Choose a completed turn.")
             if match := CAMPAIGN.fullmatch(path):
                 if not match.group(2):
                     snapshot = manager.snapshot(match.group(1))
@@ -131,6 +146,14 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                         else:
                             art.start(match.group(1))
                         return self.respond(202, {"status": "stopping" if match.group(2) == "stop" else "generating"})
+                if match := RESEARCH.fullmatch(path):
+                    if match.group(2) == "review":
+                        c = manager.store.get(match.group(1))
+                        if c is None:
+                            return self.error(404,"Campaign not found.")
+                        rating = research.validate_rating(c,self.read_body())
+                        manager.store.save_rating(c["id"],rating)
+                        return self.respond(200,{"saved":True})
                 if match := CAMPAIGN.fullmatch(path):
                     if match.group(2):
                         return self.respond(202, {"pending": manager.start(match.group(1), self.read_body())})

@@ -11,6 +11,7 @@ class Store:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("CREATE TABLE IF NOT EXISTS campaigns (id TEXT PRIMARY KEY, title TEXT NOT NULL, updated TEXT NOT NULL, body TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS ratings (campaign_id TEXT NOT NULL, model TEXT NOT NULL, turn INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(campaign_id, model, turn))")
     @contextmanager
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -37,3 +38,12 @@ class Store:
             if row is None or json.loads(row[0])["turn"] != expected_turn:
                 raise ValueError("Campaign changed before save.")
             db.execute("UPDATE campaigns SET title=?, updated=?, body=? WHERE id=?", (campaign["title"], campaign["updated"], json.dumps(campaign, ensure_ascii=False), campaign["id"]))
+
+    def ratings(self, ident):
+        with self.connect() as db:
+            rows = db.execute("SELECT body FROM ratings WHERE campaign_id=? ORDER BY turn, model", (ident,)).fetchall()
+            return [json.loads(row[0]) for row in rows]
+    def save_rating(self, ident, rating):
+        with self.connect() as db:
+            db.execute("INSERT INTO ratings(campaign_id,model,turn,body) VALUES(?,?,?,?) ON CONFLICT(campaign_id,model,turn) DO UPDATE SET body=excluded.body",
+                       (ident, rating["model"],rating["turn"],json.dumps(rating,ensure_ascii=False)))

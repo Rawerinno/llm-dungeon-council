@@ -75,7 +75,8 @@ $('create-form').onsubmit=async ev=>{
 function stopPoll(){if(poll!==null){clearTimeout(poll);poll=null;}}
 async function openCampaign(id){
  stopPoll();activeId=id;current=null;historyOpen=false;$('toggle-history').textContent='Show full history';$('toggle-history').setAttribute('aria-pressed','false');
- const token=++selectionToken;$('send').disabled=true;message('turn-status','Loading…');
+ const token=++selectionToken;$('send').disabled=true;
+ $('review-panel').hidden=true;$('research-summary').hidden=true;setBlindUI(false);$('review-toggle').textContent='Open blind review';$('reveal-research').textContent='Show model comparison';$('review-cards').replaceChildren();message('review-status','');message('turn-status','Loading…');
  try{localStorage.setItem('dungeon-active',id);}catch(_){}
  await loadSnapshot(token);await listCampaigns();
 }
@@ -170,6 +171,8 @@ function render(snapshot){
  $('campaign-title').textContent=c.title;$('campaign-scenario').textContent=c.scenario;
  $('campaign-mode').textContent=(c.mode==='demo'?'Scripted demo · not model output':'Live Ollama')+' · '+(c.concurrency===1?'Sequential':c.concurrency+' concurrent');
  renderHero(c,snapshot.art,pending);
+ $('review-toggle').disabled=!c.turn;$('export-research').disabled=!c.turn;$('reveal-research').disabled=!c.turn;
+ const oldReview=$('review-turn').value;if($('review-turn').options.length!==c.turn){$('review-turn').replaceChildren();for(let t=c.turn;t>=1;t--){const o=el('option','Turn '+t);o.value=String(t);$('review-turn').append(o);}if(oldReview&&Number(oldReview)<=c.turn)$('review-turn').value=oldReview;}
  $('turn-count').textContent=c.turn;$('model-count').textContent=c.models.length;$('campaign-seed').textContent=c.seed;
  const finished=Object.values(c.branches).every(b=>b.state.status==='ended')||c.turn>=100;
  $('send').disabled=!!pending||artBusy||isSending||finished;$('action-kind').disabled=!!pending||artBusy||finished;$('action-text').disabled=!!pending||artBusy||finished;
@@ -239,9 +242,58 @@ $('action-form').onsubmit=async ev=>{
  if(token===selectionToken)await loadSnapshot(token);
 };
 $('toggle-history').onclick=()=>{historyOpen=!historyOpen;$('toggle-history').textContent=historyOpen?'Show latest turn':'Show full history';$('toggle-history').setAttribute('aria-pressed',String(historyOpen));if(current)render(current);};
-$('export').onclick=()=>{
+$('export').onclick=async()=>{
  if(!current)return;
- const data={...current.campaign,metrics:current.metrics,art:current.art?.manifest||null,event_art:current.art?.events||[]};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
- const a=el('a');a.href=url;a.download='dungeon-campaign-'+current.campaign.id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ const snapshot=current,id=snapshot.campaign.id;
+ let evaluation=null;try{evaluation=await api('/api/campaigns/'+id+'/research');}catch(e){message('review-status','Research export unavailable: '+e.message,true);return;}
+ const data={...snapshot.campaign,metrics:snapshot.metrics,art:snapshot.art?.manifest||null,event_art:snapshot.art?.events||[],human_evaluation:evaluation};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ const a=el('a');a.href=url;a.download='dungeon-campaign-'+id+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
 };
+async function loadReview(){
+ if(!current?.campaign.turn)return;
+ const id=activeId,token=selectionToken,turn=Number($('review-turn').value);message('review-status','Loading review…');
+ try{
+  const x=await api('/api/campaigns/'+id+'/review?turn='+turn);if(token!==selectionToken)return;
+  $('review-action').textContent='Shared action · '+x.action.kind+': '+x.action.text;
+  $('review-notice').textContent=x.notice+(x.mode==='demo'?' Demo responses are scripted, not actual model outputs.':'');
+  const box=$('review-cards');box.replaceChildren();
+  for(const row of x.rows){
+   const card=el('article','','review-card'),form=el('form');card.append(el('h3','Response '+row.code),el('p',row.outcome,'outcome'),el('p',row.narrative,'narration'));
+   if(row.accepted_event)card.append(el('p','Accepted '+row.accepted_event.kind+': '+(row.accepted_event.target||'')+' '+row.accepted_event.detail,'journal-note'));
+   const details=el('details','','journal-section');details.append(el('summary','Recent context & engine state'));
+   for(const r of row.recent_context)details.append(el('p','Turn '+r.turn+': '+r.narrative,'journal-note'));
+   for(const [label,state] of [['Before',row.prior_state],['After',row.after_state]])if(state){details.append(el('strong',label),el('p','Location: '+state.location+' | HP: '+state.hp+' | Clues: '+state.clues.join(', '),'journal-note'),el('p','NPCs: '+(state.npcs||[]).map(n=>n.name+': '+n.description).join('; '),'journal-note'),el('p','Quests: '+(state.quests||[]).map(q=>q.title+' '+q.progress+'/'+q.target).join('; '),'journal-note'));}
+   card.append(details);
+   if(row.rateable){
+    const choices={};
+    for(const [key,r] of Object.entries(x.rubric)){
+     const label=el('label',r.label);label.title=r.description;const select=el('select');select.required=true;
+     const empty=el('option','Select 1–5');empty.value='';select.append(empty);
+     for(let v=1;v<=5;v++){const opt=el('option',v===1?'1 · Poor':v===5?'5 · Excellent':String(v));opt.value=String(v);select.append(opt);}
+     select.value=row.rating?String(row.rating.scores[key]):'';choices[key]=select;label.append(select);form.append(label);
+    }
+    const label=el('label','Notes (optional)'),notes=el('textarea');notes.maxLength=500;notes.rows=2;notes.value=row.rating?.notes||'';label.append(notes);form.append(label);
+    const save=el('button',row.rating?'Update rating':'Save rating','primary wide');save.type='submit';form.append(save);form.onsubmit=async ev=>{ev.preventDefault();save.disabled=true;try{await api('/api/campaigns/'+id+'/review','POST',{turn,code:row.code,scores:Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,Number(v.value)])),notes:notes.value});save.textContent='Update rating';if(token===selectionToken){message('review-status','Rating saved for response '+row.code+'.');if(!$('research-summary').hidden)await loadResearch();}}catch(e){message('review-status',e.message,true);}finally{save.disabled=false;}};
+    card.append(form);
+   }else card.append(el('p','Not rateable: '+row.status.replaceAll('_',' '),'muted'));
+   box.append(card);
+  }
+  message('review-status','');
+ }catch(e){if(token===selectionToken)message('review-status',e.message,true);}
+}
+function setBlindUI(open){$('branches').hidden=open;document.querySelector('.branch-heading').hidden=open;document.querySelector('.metrics').hidden=open;$('action-form').hidden=open;}
+$('review-toggle').onclick=()=>{const opening=$('review-panel').hidden;setBlindUI(open);$('review-panel').hidden=!opening;$('review-toggle').textContent=opening?'Close review':'Open blind review';if(opening){$('research-summary').hidden=true;$('reveal-research').textContent='Show model comparison';loadReview();}};
+$('review-load').onclick=loadReview;
+async function loadResearch(){
+ const id=activeId,token=selectionToken;if(!id)return;
+ try{const x=await api('/api/campaigns/'+id+'/research');if(token!==selectionToken)return;
+  const box=$('research-summary');box.replaceChildren(el('p',x.summary.notice,'muted'));const table=el('table'),head=el('thead'),tr=el('tr');
+  for(const h of ['Model','Rated / available','Mean (1–5)','JSON valid','Event accepted','Mean latency',...Object.values(x.summary.rubric).map(r=>r.label)])tr.append(el('th',h));head.append(tr);table.append(head);
+  const body=el('tbody'),pct=v=>v==null?'—':(100*v).toFixed(1)+'%',num=v=>v==null?'—':v.toFixed(2);
+  for(const r of x.summary.rows){const row=el('tr');for(const v of [catalog[r.model]||r.model,r.rated_turns+'/'+r.rateable_turns,num(r.mean_human_rating),pct(r.json_validity_rate),pct(r.event_acceptance_rate),r.mean_latency_seconds==null?'—':r.mean_latency_seconds.toFixed(3)+' s',...Object.values(r.dimension_means).map(num)])row.append(el('td',v));body.append(row);}
+  table.append(body);box.append(table);
+ }catch(e){message('review-status',e.message,true);}
+}
+$('reveal-research').onclick=()=>{const opening=$('research-summary').hidden;$('research-summary').hidden=!opening;$('reveal-research').textContent=opening?'Hide model comparison':'Show model comparison';if(opening){if(!$('review-panel').hidden){$('review-panel').hidden=true;$('review-toggle').textContent='Open blind review';setBlindUI(false);}loadResearch();}};
+$('export-research').onclick=()=>{if(!activeId)return;const a=el('a');a.href='/api/campaigns/'+activeId+'/research.csv';a.download='dungeon-research-'+activeId+'.csv';document.body.append(a);a.click();a.remove();};
 (async()=>{refreshImageStatus();await refreshStatus(true);const campaigns=await listCampaigns();let last=null;try{last=localStorage.getItem('dungeon-active');}catch(_){}if(campaigns.some(c=>c.id===last))await openCampaign(last);})();
