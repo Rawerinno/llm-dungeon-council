@@ -1,4 +1,4 @@
-# LLM Dungeon Council · v0.3.0
+# LLM Dungeon Council · v0.4.0
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
 
@@ -75,7 +75,7 @@ Choose **Local Ollama**, select **one or two installed judges**, set concurrency
 - Demo mode with no Ollama or model downloads.
 - Local HTTP only, no remote inference API.
 
-## Original rules: Lantern Rules v2
+## Original rules: Lantern Rules v3
 
 The player starts with 12 HP, 3 supplies, Lantern and Rope. Select a character archetype: Investigator, Scout, Diplomat or Guardian. Each has four attributes (Wits, Presence, Agility, Might) with a total of six modifier points. The action type selected is canonical; the free text is the roleplay description.
 
@@ -87,7 +87,11 @@ The player starts with 12 HP, 3 supplies, Lantern and Rope. Select a character a
 | Challenge | d20 + Might >= 11 | Item, quest progress, world fact | Lose 2 HP |
 | Rest | no die | Spend 1 supply, restore up to 3 HP | No supplies: no healing |
 
-Checks use a SHA-256-derived d20 roll indexed by campaign seed and shared turn. All branches receive the same roll; Rest does not roll. At 0 HP a branch ends. Models cannot change HP, supplies or the die. At most one permitted event per action. Each branch has a separate persistent record of NPCs (up to 12), quests (6), visited places (20), world facts (20), inventory and clues. Relationship events improve trust only for a known NPC at the current location. Three distinct evidence entries complete a quest; the engine rejects duplicate evidence, unknown targets and events disallowed by the check. These are structural checks, not semantic verification. Up to 100 turns per campaign. Old v1 campaigns retain their original rules.
+Checks use a SHA-256-derived d20 roll indexed by campaign seed and shared turn. All branches receive the same roll; Rest does not roll. At 0 HP a branch ends. Models cannot change HP, supplies or the die. At most one permitted event per action. Each branch has a separate persistent record of NPCs (up to 12), quests (6), visited places (20), world facts (20), inventory and clues. Relationship events improve trust only for a known NPC at the current location. Three distinct evidence entries complete a quest; the engine rejects duplicate evidence, unknown targets and events disallowed by the check. These are structural checks, not semantic verification. Up to 100 turns per campaign. Old v1 and v2 campaigns retain their original rules.
+
+### Combat, stamina and progression (v0.4)
+
+New campaigns support model-proposed, engine-validated encounters after successful Travel, Challenge or Investigate actions. A foe has bounded HP determined by level, not the GM. Fight uses Might, consumes one stamina, deals 2 + Might damage on success and costs 2 HP on failure. Guard uses Wits and recovers one stamina (loses 1 HP on failed check); Flee uses Agility and ends the encounter on success; a healing draught restores up to four HP (one per campaign, enemy retaliation costs one HP). Rest is blocked during encounters and restores stamina outside encounters. When branches disagree about whether an encounter is active, incompatible actions are recorded as blocked with no state change. A defeated foe or completed quest adds 2 XP; every 4 XP up to level 5 adds 2 max HP. The engine is authoritative and the models cannot modify these values. These mechanics are not a recreation of another RPG.
 
 ## Automatic illustrated campaigns (v0.3)
 
@@ -117,7 +121,7 @@ A failed/invalid model response is recorded as no valid narration; mechanical co
 
 For first comparisons, freeze the scenario, starting location, seed, model tags/digests, inference settings and sequence of player actions. Record actual hardware, Ollama version and concurrency. The shared input remains identical across branches, but their worlds diverge; after divergence an action may fit one narrative better than another. This is a meaningful interactive test but not a controlled claim of equal narrative difficulty. Repeat with multiple scenarios and seeds.
 
-The dashboard currently reports *mechanical output diagnostics*: attempts, valid structured JSON, rejected explicit state proposals, malformed outputs, inference failures, accepted events and mean request latency. These are not creativity, narrative quality, safety or general reasoning scores. Demo timings and outputs are not model measurements. No automatic creativity score, model-voted Game Master, automated benchmark runner, detailed combat has been implemented yet. Persistent NPCs and quests are available in v0.2.
+The dashboard currently reports *mechanical output diagnostics*: attempts, valid structured JSON, rejected explicit state proposals, malformed outputs, inference failures, accepted events and mean request latency. These are not creativity, narrative quality, safety or general reasoning scores. Demo timings and outputs are not model measurements. No automatic creativity score, model-voted Game Master or automated benchmark runner has been implemented yet. Persistent NPCs, quests and engine-controlled encounters are available.
 
 Upcoming work: scripted scenario/action suites, objective memory probes, richer rules, independent human ratings, longer sessions and a cost/quality analysis.
 

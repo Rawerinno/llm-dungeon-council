@@ -108,6 +108,9 @@ function renderHero(c,art,pending){
   head.append(el('span',glyph,'stat-icon'),el('strong','+'+v));tile.append(head,el('div',label,'attribute-label'),bar(v,3,'attribute-meter'));$('hero-attributes').append(tile);
   const option=[...$('action-kind').options].find(o=>o.value===action);if(option)option.textContent=action[0].toUpperCase()+action.slice(1)+' · +'+v;
  }
+ const combatRules=c.rules==='lantern-rules-v3';
+ for(const option of $('action-kind').options){if(['fight','guard','flee','heal'].includes(option.value))option.hidden=option.disabled=!combatRules;}
+ if($('action-kind').selectedOptions[0]?.disabled)$('action-kind').value='investigate';
  const local=art?.source==='local-generated'&&art.manifest;
  const base='/api/campaigns/'+c.id+'/art/';
  artwork('scene-art',local?base+'world?generation='+art.manifest.generation:'/art/briar-crossing.webp');
@@ -187,7 +190,15 @@ function render(snapshot){
    const n=el('div');n.append(el('span',label),el('strong',value),bar(label==='HP'?s.hp:s.supplies,label==='HP'?s.max_hp:3,label==='HP'?'health':'supplies'));nums.append(n);
   }
   const loc=el('div');loc.append(el('span','Location','location-label'),el('div',s.location,'location'));
-  state.append(nums,loc,el('div','Inventory: '+s.inventory.join(' · '),'facts'),el('div','Clues: '+(s.clues.join(' · ')||'None yet'),'facts'));card.append(state);if(s.quests||s.npcs)card.append(worldJournal(s));
+  state.append(nums,loc,el('div','Inventory: '+s.inventory.join(' · '),'facts'),el('div','Clues: '+(s.clues.join(' · ')||'None yet'),'facts'));card.append(state);
+  if(s.level){
+   const progression=el('div','','combat-panel'),header=el('div','','journal-heading');header.append(el('strong','Level '+s.level),el('span',s.xp+' XP','quest-pill'));progression.append(header,bar(s.level>=5?4:s.xp%4,4,'level-meter'));
+   const stamina=el('div','','state-grid');const st=el('div');st.append(el('span','Stamina'),el('strong',s.stamina+' / '+s.max_stamina),bar(s.stamina,s.max_stamina,'stamina-meter'));const healing=el('div');healing.append(el('span','Healing draughts'),el('strong',s.healing_draughts));stamina.append(st,healing);progression.append(stamina);
+   if(s.encounter){const foe=el('div','','enemy-card');foe.append(el('div','⚔ Active encounter','enemy-label'),el('strong',s.encounter.name),el('div',s.encounter.description,'journal-note'),el('div','Opponent HP '+s.encounter.hp+' / '+s.encounter.max_hp,'journal-note'),bar(s.encounter.hp,s.encounter.max_hp,'health'));progression.append(foe);}
+   if(s.defeated?.length)progression.append(el('div','Encounters won: '+s.defeated.length,'journal-note'));
+   card.append(progression);
+  }
+  if(s.quests||s.npcs)card.append(worldJournal(s));
   const log=el('div','','turn-log');
   if(!last){log.append(el('p','Awaiting the first player action.','muted'));}
   for(const row of (historyOpen?b.history:b.history.slice(-1))){

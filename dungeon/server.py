@@ -6,7 +6,7 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-from . import __version__, engine, ollama, world
+from . import __version__, engine, ollama, world, combat
 from .art import ArtManager
 from .campaigns import Manager
 from .store import Store
@@ -84,7 +84,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                 return self.respond(200, {"app": "llm-dungeon-council", "token": launch_token})
             if path == "/api/status":
                 return self.respond(200, {"version": __version__, "catalog": engine.MODELS,
-                                          "ollama": status(), "rules": world.RULES_VERSION, "archetypes": world.ARCHETYPES, "default_character": world.character({}), "default_quest": world.DEFAULT_QUEST,
+                                          "ollama": status(), "rules": combat.RULES_VERSION, "archetypes": world.ARCHETYPES, "default_character": world.character({}), "default_quest": world.DEFAULT_QUEST,
                                           "default_scenario": engine.DEFAULT_SCENARIO,
                                           "default_title": engine.DEFAULT_TITLE, "default_location": engine.DEFAULT_LOCATION})
             if path == "/api/art/status":

@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
-from . import __version__, engine, ollama, world
+from . import __version__, engine, ollama, world, combat
 from .art import settings as illustration_settings
 
 def now():
@@ -37,18 +37,18 @@ def create(payload, environment=None):
             raise ValueError("Install selected models first: " + ", ".join(missing))
     hero = world.character(payload)
     blueprint = world.blueprint(payload, scenario, location)
-    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": world.RULES_VERSION, "character": hero, "starting_world": blueprint, "illustrations": illustration_settings(payload),
+    return {"schema": "dungeon-campaign-v1", "version": __version__, "rules": combat.RULES_VERSION, "character": hero, "starting_world": blueprint, "illustrations": illustration_settings(payload),
             "id": uuid.uuid4().hex, "title": title, "scenario": scenario, "mode": mode,
             "seed": seed, "concurrency": concurrency, "models": models, "environment": env,
             "inference_settings": {"temperature": 0.5, "context_tokens": 8192, "output_tokens": 640,
                                    "keep_alive_seconds": 0, "recent_history_turns": 6, "seed_policy": "campaign seed + turn"},
             "created": now(), "updated": now(), "turn": 0, "actions": [], "branches": {
-                m: {"state": world.initial_state(location, hero, blueprint), "history": []} for m in models}}
+                m: {"state": combat.initial_state(location, hero, blueprint), "history": []} for m in models}}
 
 def run_branch(campaign, model, action, generate=ollama.generate):
     branch = campaign["branches"][model]
     turn = campaign["turn"] + 1
-    rules = world if campaign.get("rules") == world.RULES_VERSION else engine
+    rules = {combat.RULES_VERSION: combat, world.RULES_VERSION: world}.get(campaign.get("rules"), engine)
     state, mechanics = rules.resolve(branch["state"], campaign["seed"], turn, action["kind"])
     started = time.perf_counter()
     status, error, tokens = "ok", None, {}
@@ -83,7 +83,7 @@ def run_branch(campaign, model, action, generate=ollama.generate):
             "tokens": tokens, "simulated": campaign["mode"] == "demo"}
 
 def validate_action(payload):
-    if not isinstance(payload, dict) or payload.get("kind") not in engine.ACTIONS:
+    if not isinstance(payload, dict) or payload.get("kind") not in combat.ACTIONS:
         raise ValueError("Choose a supported action type.")
     return {"kind": payload["kind"], "text": engine.text(payload.get("text"), "Player action", 1, 600)}
 
@@ -132,6 +132,8 @@ class Manager:
             campaign = self.store.get(ident)
             if campaign is None:
                 raise LookupError("Campaign not found.")
+            if campaign.get("rules") != combat.RULES_VERSION and action["kind"] not in engine.ACTIONS:
+                raise ValueError("This archived campaign uses an older ruleset.")
             if payload.get("expected_turn") != campaign["turn"] or type(payload.get("expected_turn")) is not int:
                 raise ValueError("Campaign changed. Refresh before sending another action.")
             if campaign["turn"] >= engine.MAX_TURNS:
