@@ -185,10 +185,21 @@ button.dice-stage:disabled{opacity:1;cursor:default}
   .character-column .hero-panel .portrait-frame{margin:5px;max-width:calc(100% - 10px)}
 }
 
-/* v0.9.4 — ordered native-aspect storyboard, updated one frame at a time. */
-.scene-pictures[hidden],.cinematic-gallery[hidden]{display:none!important}
-.cinematic-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.cinematic-gallery:has(> :only-child){grid-template-columns:minmax(0,1fr)}
-.cinematic-gallery .event-art{width:min(100%,calc(var(--art-height) * var(--art-ratio,1) + 2px))}
+/* v0.9.5 — artwork-first, in-panel cinematic viewer. A compact filmstrip
+   preserves all generated shots without pushing the next action down the page. */
+.scene-pictures[hidden],.cinematic-gallery[hidden],.cinematic-strip[hidden]{display:none!important}
+.cinematic-gallery{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:10px;min-width:0;margin-top:8px}
+.cinematic-gallery .scene-image-frame{
+ --art-height:min(62vh,660px);width:min(100%,calc(var(--art-height) * var(--art-ratio,1) + 2px));
+ max-width:100%;background:#101813;border-color:#63705a;
+}
+.cinematic-gallery .scene-image-frame figcaption{font-size:13px;font-weight:650;text-align:center;padding:9px 10px;background:#1a241d}
+.cinematic-strip{display:flex;justify-content:safe center;align-items:center;gap:7px;width:100%;max-width:100%;min-width:0;overflow-x:auto;padding:3px 4px 7px;scrollbar-width:thin}
+.scene-thumbnail{display:grid;position:relative;place-items:center;flex:0 0 clamp(58px,8vw,95px);width:clamp(58px,8vw,95px);aspect-ratio:1;padding:2px;background:#0f1712;border:1px solid #53634e;border-radius:8px;overflow:hidden;cursor:pointer;opacity:.76;transition:opacity .15s,border-color .15s}
+.scene-thumbnail img{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;border-radius:5px}
+.scene-thumbnail:hover,.scene-thumbnail:focus-visible,.scene-thumbnail[aria-pressed="true"]{opacity:1;border-color:#e4c997}
+.scene-thumbnail[aria-pressed="true"]{box-shadow:0 0 0 1px #e4c997}
+.shot-number{position:absolute;bottom:4px;left:4px;border-radius:5px;padding:2px 6px;background:#0c140edb;color:#f5e5bb;font-size:11px;font-weight:750}
 .image-plan-count{color:#c6ccb7;font-size:12px;margin:6px 0}
-@media(max-width:520px){.cinematic-gallery{grid-template-columns:minmax(0,1fr);gap:8px}}
+@media(max-width:520px){.cinematic-gallery{gap:7px}.cinematic-gallery .scene-image-frame{--art-height:min(56vh,480px)}.cinematic-strip{justify-content:flex-start}.scene-thumbnail{flex-basis:61px;width:61px}}
+@media(prefers-reduced-motion:reduce){.scene-thumbnail{transition:none}}
