@@ -9,7 +9,20 @@ const imageCalls=[];
 const png='iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGMwTptJU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAKbkyD3xKY9xAAAAAElFTkSuQmCC';
 const imageServer=http.createServer((req,res)=>{res.setHeader('Content-Type','application/json');if(req.url==='/sdapi/v1/sd-models'){res.end(JSON.stringify([{title:'Mock checkpoint'}]));return;}if(req.url==='/sdapi/v1/txt2img'&&req.method==='POST'){let data='';req.on('data',d=>data+=d);req.on('end',()=>{imageCalls.push(JSON.parse(data));res.end(JSON.stringify({images:[png]}));});return;}res.statusCode=404;res.end('{}');});
 const intelCalls=[];
-const intelServer=http.createServer((req,res)=>{res.setHeader('Content-Type','application/json');if(req.url==='/health'){res.end(JSON.stringify({app:'dungeon-openvino',ready:true,device:'GPU',model:'LCM fixture',loaded:true}));return;}if(req.url==='/generate'&&req.method==='POST'){let data='';req.on('data',d=>data+=d);req.on('end',()=>{intelCalls.push(JSON.parse(data));setTimeout(()=>res.end(JSON.stringify({images:[png]})),350);});return;}res.statusCode=404;res.end('{}');});
+let intelProgress=null;
+const intelServer=http.createServer((req,res)=>{
+ res.setHeader('Content-Type','application/json');
+ if(req.url==='/health'){res.end(JSON.stringify({app:'dungeon-openvino',ready:true,device:'GPU',model:'LCM fixture',loaded:true,protocol:2}));return;}
+ if(req.url==='/progress'){res.end(JSON.stringify({protocol:2,progress:intelProgress}));return;}
+ if(req.url==='/generate'&&req.method==='POST'){
+  let data='';req.on('data',d=>data+=d);req.on('end',()=>{
+   const p=JSON.parse(data);intelCalls.push(p);
+   intelProgress={request_id:p.request_id,active:true,phase:'denoising',step:1,steps:p.steps,device:'GPU',elapsed_seconds:2,eta_seconds:4,gpu_percent:62,ram_percent:50,ram_used_gib:8,ram_total_gib:16};
+   setTimeout(()=>{intelProgress={...intelProgress,active:false,phase:'completed',step:p.steps};res.end(JSON.stringify({images:[png]}));},2300);
+  });return;
+ }
+ res.statusCode=404;res.end('{}');
+});
 const ROOT=path.resolve(__dirname,'..');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'dungeon-smoke-'));
 const port=18766,origin='http://127.0.0.1:'+port;
@@ -139,6 +152,16 @@ let browser;
   await page.locator('#reuse-art').check();
   await page.locator('#art-scope').selectOption('focus');
   await page.locator('#create').click();
+  await page.locator('#art-percent').filter({hasText:/25%/}).waitFor();
+  assert.equal(await page.locator('#art-step-label').textContent(),'Denoising · 1/4 steps');
+  assert.match(await page.locator('#art-eta').textContent(),/~4s/);
+  assert.equal(await page.locator('#art-gpu').textContent(),'62%');
+  assert.match(await page.locator('#art-ram').textContent(),/8.0 \/ 16.0 GiB/);
+  assert.match(await page.locator('#art-queue').textContent(),/Character portrait/);
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.locator('html').evaluate(node=>node.scrollWidth>node.clientWidth),false);
+  await page.screenshot({path:path.join(ROOT,'test-artifacts','dungeon-live-image-monitor.png'),fullPage:true});
+  await page.setViewportSize({width:1440,height:1000});
   await page.locator('#art-caption').filter({hasText:/OpenVINO/}).waitFor();
   assert.equal(intelCalls.length,2);
   assert.equal(intelCalls[0].steps,4);assert.equal(intelCalls[0].width,512);

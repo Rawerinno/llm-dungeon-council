@@ -17,6 +17,18 @@ class LauncherTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
 
+    def test_companion_update_reuses_model(self):
+        bundled=self.directory / "bundled.py";bundled.write_bytes(b"new")
+        installed=self.directory / "intel_image_server.py";installed.write_bytes(b"old")
+        marker=self.directory / "model-ready.txt";marker.write_text("OpenVINO/LCM_Dreamshaper_v7-fp16-ov")
+        model=self.directory / "model.bin";model.write_bytes(b"weights")
+        self.assertTrue(launch.update_intel_script(bundled,installed,marker))
+        self.assertEqual(installed.read_bytes(),b"new")
+        self.assertEqual(model.read_bytes(),b"weights")
+        self.assertFalse(launch.update_intel_script(bundled,installed,marker))
+        marker.write_text("another model");bundled.write_bytes(b"different")
+        self.assertFalse(launch.update_intel_script(bundled,installed,marker))
+
     def test_lock(self):
         path = self.directory / "lock"
         first = launch.acquire_lock(path)

@@ -176,6 +176,43 @@ async function loadSnapshot(token=selectionToken){
 function bar(value,max,cls=''){const p=el('progress','',cls);p.max=max;p.value=value;p.setAttribute('aria-label',cls||'Progress');return p;}
 function artwork(id,url){const img=$(id);img.hidden=!url;img.parentElement.classList.toggle('no-art',!url);if(url){if(img.getAttribute('src')!==url)img.src=url;}else img.removeAttribute('src');}
 const stats=[['wits','✧','Wits','investigate'],['presence','♧','Presence','talk'],['agility','➶','Agility','travel'],['might','⚔','Might','challenge']];
+function formatDuration(seconds){
+ if(!Number.isFinite(seconds)||seconds<0)return '—';
+ const sec=Math.floor(seconds),m=Math.floor(sec/60),h=Math.floor(m/60);
+ return h?h+'h '+m%60+'m '+sec%60+'s':m?m+'m '+sec%60+'s':sec+'s';
+}
+function renderArtMonitor(art){
+ const job=art?.pending;
+ $('art-monitor').hidden=!job;
+ if(!job)return;
+ const t=job.telemetry;
+ const phaseNames={checking:'Checking image service',refining:'Preparing image prompts',compiling:'Compiling model for this device',preparing:'Preparing image request',denoising:'Denoising / generating image',finalizing:'Decoding and saving final image',completed:'Image generated',failed:'Image generation failed'};
+ $('art-monitor-title').textContent=job.current_label||'Preparing illustrations';
+ $('art-monitor-phase').textContent=(job.stop?'Stopping after current image · ':'')+(phaseNames[t?.phase]||phaseNames[job.phase]||'Waiting for generation telemetry');
+ $('art-device').textContent=t?.device||(job.backend==='intel'?'OpenVINO':'WebUI');
+ const steps=Number.isInteger(t?.steps)&&t.steps>0?t.steps:job.step_total;
+ const step=Number.isInteger(t?.step)&&Number.isInteger(steps)&&t.step>=0&&t.step<=steps?t.step:null;
+ const pct=step!==null?Math.round(step*100/steps):null;
+ $('art-step-label').textContent=step!==null?'Denoising · '+step+'/'+steps+' steps':steps?'Denoising · '+steps+' steps scheduled':'Denoising steps';
+ $('art-percent').textContent=pct===null?'—':pct+'%';
+ if(pct===null)$('art-step-progress').removeAttribute('value');else $('art-step-progress').value=pct;
+ $('art-elapsed').textContent=formatDuration(job.image_elapsed_seconds??job.elapsed_seconds);
+ $('art-eta').textContent=Number.isFinite(t?.eta_seconds)&&t.eta_seconds>=0&&t.phase==='denoising'?'~'+formatDuration(t.eta_seconds):'—';
+ const gpu=Number.isFinite(t?.gpu_percent)&&t.gpu_percent>=0&&t.gpu_percent<=100?t.gpu_percent:null;
+ $('art-gpu').textContent=gpu===null?'Unavailable':Math.round(gpu)+'%';
+ $('art-gpu-meter').hidden=gpu===null;if(gpu!==null)$('art-gpu-meter').value=gpu;
+ const ram=Number.isFinite(t?.ram_percent)&&t.ram_percent>=0&&t.ram_percent<=100?t.ram_percent:null;
+ $('art-ram').textContent=ram===null?'Unavailable':(Number.isFinite(t.ram_used_gib)&&Number.isFinite(t.ram_total_gib)?t.ram_used_gib.toFixed(1)+' / '+t.ram_total_gib.toFixed(1)+' GiB':ram+'%');
+ $('art-ram-meter').hidden=ram===null;if(ram!==null)$('art-ram-meter').value=ram;
+ $('art-monitor-note').textContent=t?(job.backend==='intel'?'GPU load is the busiest engine used by the image process. ETA estimates only remaining denoising steps.':'Step progress is reported by the WebUI service. GPU and RAM are not reported by that API.'):
+  'Waiting for live telemetry. If using the old Intel companion, close its console and restart Dungeon Council; no new model download is needed.';
+ const queue=$('art-queue');queue.replaceChildren();
+ if(job.current_label){const item=el('li','','queue-current');item.append(el('span',job.current_label),el('small','Running'));queue.append(item);}
+ for(const label of job.remaining||[]){const item=el('li');item.append(el('span',label),el('small','Waiting'));queue.append(item);}
+ for(const label of art.queued||[]){const item=el('li');item.append(el('span',label),el('small','Next batch'));queue.append(item);}
+ if(!queue.children.length)queue.append(el('li','No waiting images.'));
+ $('art-queue-count').textContent=((job.remaining||[]).length+(art.queued||[]).length)+' waiting · '+job.completed+'/'+job.total+' completed';
+}
 function renderHero(c,art,pending){
  const hero=c.character||defaultCharacter, attributes=hero.attributes||{wits:2,presence:1,agility:1,might:2};
  $('hero-name').textContent=c.character?hero.name:'Adventurer (legacy rules)';
@@ -212,6 +249,7 @@ function renderHero(c,art,pending){
   $('art-job-progress').max=job.total;$('art-job-progress').value=job.completed;
   message('art-status',(job.stop?'Stopping after the current request':phases[job.phase]||'Generating artwork')+' · '+job.completed+'/'+job.total+' images…');
  }else message('art-status',art?.error||(local?'Images generated from this campaign · '+(art.manifest.prompt_source||'scenario and character'):'Optional: set up the local image API, then generate the artwork.'),!!art?.error);
+ renderArtMonitor(art);
  if(art?.error&&!imageReady)$('image-setup').open=true;
 }
 function worldJournal(s){

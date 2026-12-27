@@ -23,3 +23,21 @@
 
 /* Never show stock or placeholder images; make the no-art layout compact. */
 .empty{min-height:320px;padding:48px 24px}.scene-visual.no-art{min-height:0;display:block;background:transparent}.scene-visual.no-art .scene-overlay{position:static;padding:8px 0 12px;background:none;text-shadow:none}.hero-panel.no-art{grid-template-columns:1fr;padding-left:14px}.hero-panel.no-art .hero-info{padding:14px 14px 14px 0}
+
+/* Live image monitor: separate denoising and whole-image progress. */
+.art-monitor{margin-top:12px;padding:14px;background:#151e19;border:1px solid #536044;border-radius:10px;display:grid;gap:12px}
+.art-monitor[hidden]{display:none}
+.art-monitor-head,.art-step-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.art-monitor-head h3{margin:0;color:#f0dfb8;font-size:15px;overflow-wrap:anywhere}
+.art-monitor-head p,.art-monitor-note{margin:3px 0 0;color:var(--muted);font-size:11px;line-height:1.45}
+.art-device{border:1px solid #68856a;color:#a7d4ac;border-radius:5px;padding:4px 8px;font-size:11px;white-space:nowrap}
+.art-step-heading{font-size:12px;color:#c8ccb9}.art-step-heading strong{color:#f2d18a;font-variant-numeric:tabular-nums}
+#art-step-progress{height:9px}
+.art-monitor-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.art-monitor-grid>div{background:#202a22;border:1px solid #3c493c;border-radius:7px;padding:9px;min-width:0;display:grid;gap:5px;align-content:start}
+.art-monitor-grid span{font-size:11px;color:var(--muted)}.art-monitor-grid strong{font-size:14px;color:#e3ddc8;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.art-monitor-grid progress{height:5px}.art-monitor-grid progress[hidden]{display:none}
+.art-monitor-queue ul{list-style:none;padding:0;margin:6px 0 0;display:grid;gap:4px;max-height:180px;overflow:auto}
+.art-monitor-queue li{padding:7px 8px;display:flex;gap:8px;align-items:center;justify-content:space-between;border:1px solid #36443b;border-radius:5px;font-size:12px;overflow-wrap:anywhere}
+.art-monitor-queue small{color:var(--muted);white-space:nowrap}.art-monitor-queue .queue-current{border-color:#9c8050;background:#322f22}
+@media(max-width:600px){.art-monitor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

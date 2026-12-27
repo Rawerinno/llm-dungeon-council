@@ -47,7 +47,7 @@ def status(backend="webui"):
                 x=engine.strict_loads(response.read(8192))
             if x.get("app")!="dungeon-openvino" or x.get("ready") is not True:raise ValueError("Wrong service")
             return {"available":True,"ready":True,"backend":"intel","models":1,"device":x.get("device","Unknown"),
-                    "model":x.get("model"),"loaded":x.get("loaded",False),"message":"OpenVINO ready · "+str(x.get("device","Unknown"))}
+                    "model":x.get("model"),"loaded":x.get("loaded",False),"protocol":x.get("protocol",1),"message":"OpenVINO ready · "+str(x.get("device","Unknown"))+(" · restart the companion for live progress" if x.get("protocol",1)!=2 else "")}
         except (OSError,ValueError,TypeError,AttributeError,RecursionError):
             return {"available":False,"ready":False,"backend":"intel","models":0,"message":"Intel image API not detected on port 7861. Run the Intel setup helper."}
     req = urllib.request.Request(BASE + "/sdapi/v1/sd-models")
@@ -134,7 +134,10 @@ def parameters(campaign, kind):
 def generate(campaign, kind):
     backend=campaign.get("illustrations",{}).get("backend","webui")
     endpoint=INTEL_BASE+"/generate" if backend=="intel" else BASE+"/sdapi/v1/txt2img"
-    req = urllib.request.Request(endpoint, json.dumps(parameters(campaign, kind)).encode(),
+    payload=parameters(campaign, kind)
+    if backend=="intel" and campaign.get("_image_request_id"):
+        payload["request_id"]=campaign["_image_request_id"]
+    req = urllib.request.Request(endpoint, json.dumps(payload).encode(),
                                  {"Content-Type": "application/json"})
     with OPENER.open(req, timeout=1200) as response:
         raw = response.read(MAX_REPLY + 1)
@@ -152,6 +155,29 @@ def generate(campaign, kind):
     except (ValueError, binascii.Error) as exc:
         raise ValueError("Invalid image encoding.") from exc
     return validate_png(data)
+
+def live_progress(backend, request_id):
+    """Report only the active request. No model call or blocking manager lock."""
+    endpoint = INTEL_BASE+"/progress" if backend=="intel" else BASE+"/sdapi/v1/progress?skip_current_image=true"
+    try:
+        with OPENER.open(endpoint,timeout=.8) as response:
+            raw=response.read(32769)
+        if len(raw)>32768:return None
+        report=engine.strict_loads(raw)
+        if backend=="intel":
+            data=report.get("progress")
+            if report.get("protocol")!=2 or not isinstance(data,dict) or data.get("request_id")!=request_id:
+                return None
+            return data
+        state=report.get("state",{})
+        step,steps=state.get("sampling_step"),state.get("sampling_steps")
+        if type(step) is int and type(steps) is int and 0<=step<=steps and steps>0:
+            return {"phase":"denoising","step":step,"steps":steps,"eta_seconds":report.get("eta_relative"),
+                    "source":"webui"}
+    except (OSError,ValueError,TypeError,AttributeError,RecursionError):
+        pass
+    return None
+
 
 def write_json(path, value):
     tmp = path.with_suffix(".tmp")
@@ -202,13 +228,21 @@ class ArtManager:
         with self.manager.lock:
             pending = self.manager.art_pending
             own = dict(pending) if pending and pending["campaign"] == ident else None
+            queued = [self._task_label(t) for t in self.queued[1]] if self.queued and self.queued[0]["id"]==ident else []
             error = self.errors.get(ident)
             busy = bool(self.manager.pending or pending or self.manager.batch_owner or self.manager.memory_pending)
             blocking = bool(self.manager.pending or self.manager.batch_owner or self.manager.memory_pending or
                             (pending and (pending["campaign"]!=ident or not pending.get("background") or pending["phase"]=="refining")))
+        if own:
+            now=time.monotonic()
+            own["elapsed_seconds"]=round(now-own.pop("_started"),1)
+            started=own.pop("_image_started",None)
+            own["image_elapsed_seconds"]=round(now-started,1) if started is not None else None
+            request_id=own.pop("request_id",None)
+            own["telemetry"]=live_progress(own["backend"],request_id) if request_id and self.generator is generate else None
         manifest = self.manifest(ident)
         return {"source": "local-generated" if manifest else "none", "manifest": manifest,
-                "pending": own, "busy": busy, "blocking":blocking, "error": error, "events": self.events(ident), "event_limit": MAX_EVENT_IMAGES}
+                "pending": own, "queued":queued, "busy": busy, "blocking":blocking, "error": error, "events": self.events(ident), "event_limit": MAX_EVENT_IMAGES}
 
     def image(self, ident, kind):
         if kind not in ("world", "portrait"):
@@ -245,11 +279,18 @@ class ArtManager:
             self._schedule_locked(campaign, None)
             return True
 
+    @staticmethod
+    def _task_label(task):
+        return f"Turn {task['turn']} · {task['model']}"
+
     def _schedule_locked(self, campaign, tasks):
         ident = campaign["id"]
         self.errors.pop(ident, None)
         self.manager.art_pending = {"campaign": ident, "phase": "checking", "completed": 0,
                                     "total": len(tasks) if tasks is not None else 2, "stop": False,
+                                    "backend":campaign.get("illustrations",{}).get("backend","webui"),
+                                    "_started":time.monotonic(),"current_label":None,
+                                    "remaining":[self._task_label(t) for t in tasks] if tasks is not None else ["World illustration","Character portrait"],
                                     "background":bool(campaign.get("illustrations",{}).get("background")) and not (tasks is None and campaign.get("illustrations",{}).get("refine"))}
         threading.Thread(target=self._run, args=(campaign, tasks), daemon=True).start()
 
@@ -259,6 +300,7 @@ class ArtManager:
             if not pending or pending["campaign"] != ident:
                 raise ValueError("No illustration job is running for this campaign.")
             pending["stop"] = True
+            pending["remaining"] = []
             self.queued=None
 
     def _stopped(self):
@@ -268,6 +310,16 @@ class ArtManager:
     def _phase(self, phase, completed):
         with self.manager.lock:
             self.manager.art_pending.update(phase=phase, completed=completed)
+
+    def _begin_image(self, campaign, kind, phase, completed, label):
+        request_id=uuid.uuid4().hex
+        with self.manager.lock:
+            pending=self.manager.art_pending
+            pending.update(phase=phase,completed=completed,current_label=label,
+                           request_id=request_id,_image_started=time.monotonic(),
+                           step_total=parameters(campaign,kind)["steps"],
+                           remaining=pending["remaining"][1:])
+        return {**campaign,"_image_request_id":request_id}
 
     def _task(self, campaign, model, turn, all_turns=False):
         if model not in campaign["models"] or type(turn) is not int or not 1 <= turn <= campaign["turn"]:
@@ -381,15 +433,15 @@ class ArtManager:
                         refined = "scenario-and-character (refinement unavailable)"
                 if self._stopped():
                     return
-                self._phase("world", 0)
+                source=self._begin_image(campaign,"world","world",0,"World illustration")
                 started=time.perf_counter()
-                scene = validate_png(self.generator(campaign, "world"))
+                scene = validate_png(self.generator(source, "world"))
                 world_seconds=round(time.perf_counter()-started,3)
                 if self._stopped():
                     return
-                self._phase("portrait", 1)
+                source=self._begin_image(campaign,"portrait","portrait",1,"Character portrait")
                 started=time.perf_counter()
-                portrait = validate_png(self.generator(campaign, "portrait"))
+                portrait = validate_png(self.generator(source, "portrait"))
                 portrait_seconds=round(time.perf_counter()-started,3)
                 if not self._stopped():
                     self._save_pair(campaign, scene, portrait, refined, world_seconds, portrait_seconds)
@@ -397,9 +449,9 @@ class ArtManager:
                 for i, task in enumerate(tasks):
                     if self._stopped():
                         break
-                    self._phase("event", i)
                     source = {**campaign, "_illustrated_event": task}
                     kind = "portrait" if task["kind"] == "npc" and not task.get("cinematic") else "world"
+                    source=self._begin_image(source,kind,"event",i,self._task_label(task))
                     started=time.perf_counter()
                     data = validate_png(self.generator(source, kind))
                     seconds=round(time.perf_counter()-started,3)

@@ -105,6 +105,18 @@ def maybe_start_ollama():
         print("Could not start Ollama. Install or start Ollama to run campaigns.", flush=True)
 
 
+def update_intel_script(bundled, installed, marker):
+    if marker.read_text(encoding="utf-8").strip()!="OpenVINO/LCM_Dreamshaper_v7-fp16-ov":
+        return False
+    source=bundled.read_bytes()
+    if installed.read_bytes()==source:
+        return False
+    tmp=installed.with_suffix(".update.tmp")
+    tmp.write_bytes(source)
+    tmp.replace(installed)
+    return True
+
+
 def maybe_start_intel(directory):
     """Start an explicitly installed companion only. Never download weights here."""
     root=directory/"image-intel"
@@ -115,6 +127,9 @@ def maybe_start_intel(directory):
     from dungeon.art import status
     if status("intel")["available"]:return
     try:
+        # Replace just the managed companion source; reuse the downloaded model and venv.
+        bundled=Path(__file__).resolve().parent/"web"/"intel_image_server.py"
+        update_intel_script(bundled,script,root/"model-ready.txt")
         log=root/"service.log"
         with log.open("ab") as output:
             subprocess.Popen([str(python),str(script)],cwd=str(root),stdin=subprocess.DEVNULL,
