@@ -1,10 +1,10 @@
-# LLM Dungeon Council · v0.1.1
+# LLM Dungeon Council · v0.2.0
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
 
 **Research question:** How effectively can small, locally deployed language models manage complex, persistent and interactive narrative environments?
 
-This is a separate project from [LLM Safety Council](https://github.com/Rawerinno/llm-safety-council). It is not a recreation of a commercial RPG or its rules. The first release is a working research prototype, not a finished RPG.
+This is a separate project from [LLM Safety Council](https://github.com/Rawerinno/llm-safety-council). It is not a recreation of a commercial RPG or its rules. This release is a working research prototype, not a finished RPG.
 
 ## One-click Windows launcher
 
@@ -75,21 +75,23 @@ Choose **Local Ollama**, select **one or two installed judges**, set concurrency
 - Demo mode with no Ollama or model downloads.
 - Local HTTP only, no remote inference API.
 
-## Original rules: Lantern Rules v1
+## Original rules: Lantern Rules v2
 
-The player starts with 12 HP, 3 supplies, Lantern and Rope. The action type selected in the interface is **the canonical mechanical action**; the free text is the roleplay description. Choose an action type matching the description.
+The player starts with 12 HP, 3 supplies, Lantern and Rope. Select a character archetype: Investigator, Scout, Diplomat or Guardian. Each has four attributes (Wits, Presence, Agility, Might) with a total of six modifier points. The action type selected is canonical; the free text is the roleplay description.
 
-| Action | Check | On success | On failure |
+| Action | Check | Permitted event on success | On failure |
 | --- | --- | --- | --- |
-| Investigate | d20 + 2 >= 11 | GM may propose one clue | No event |
-| Talk | d20 + 1 >= 11 | GM may propose one clue | No event |
-| Travel | d20 + 1 >= 11 | GM may propose a new location | No movement |
-| Challenge | d20 + 2 >= 11 | GM may propose one item | Lose 2 HP |
+| Investigate | d20 + Wits >= 11 | Clue, quest progress, world fact | No event |
+| Talk | d20 + Presence >= 11 | Clue, NPC, relationship, quest, quest progress | No event |
+| Travel | d20 + Agility >= 11 | Location, NPC, world fact | No movement |
+| Challenge | d20 + Might >= 11 | Item, quest progress, world fact | Lose 2 HP |
 | Rest | no die | Spend 1 supply, restore up to 3 HP | No supplies: no healing |
 
-Checks use a SHA-256-derived d20 roll indexed by campaign seed and shared turn number. All active branches receive the same roll on the same check. Rest does not roll. At 0 HP a branch ends. Model outputs cannot change HP, supplies or the die. The engine allows at most one permitted event per action, rejects duplicate clues/items, and caps each fact list at 24 entries.
+Checks use a SHA-256-derived d20 roll indexed by campaign seed and shared turn. All branches receive the same roll; Rest does not roll. At 0 HP a branch ends. Models cannot change HP, supplies or the die. At most one permitted event per action. Each branch has a separate persistent record of NPCs (up to 12), quests (6), visited places (20), world facts (20), inventory and clues. Relationship events improve trust only for a known NPC at the current location. Three distinct evidence entries complete a quest; the engine rejects duplicate evidence, unknown targets and events disallowed by the check. These are structural checks, not semantic verification. Up to 100 turns per campaign. Old v1 campaigns retain their original rules.
 
-First release supports up to 100 turns per campaign. An ended branch is skipped while others may continue.
+## Illustrated campaigns
+
+The default scenario includes original cinematic landscape and character artwork, packaged with the app. A custom scenario or character initially displays clearly labelled illustrative presets. To create specific illustrations, optionally run a local Stable Diffusion WebUI-compatible server (for example AUTOMATIC1111 with `--api`) on `127.0.0.1:7860`, with a suitable image model installed. See [API documentation](https://github.com/AUTOMATIC1111/stable-diffusion-webui/wiki/API). Create a campaign, then click **Generate scene & portrait**. The app sends its scenario and character appearance to the local image API, sequentially generating a landscape and portrait. No external API or automatic image-model download is used. If the service is absent or fails, the previous artwork stays in place. The optional generator has been tested with a mock service; actual performance and compatibility depend on your local installation and hardware. Generation suspends shared turns until both images finish. Generated PNGs are kept in the database's sibling `art` directory; JSON exports contain artwork metadata, not image bytes. Avoid simultaneous image generation and LLM benchmarks.
 
 ### Structured Game Master output
 
@@ -97,7 +99,7 @@ The model sees the scenario, player action, pre-action state, resolved engine st
 
 - narrative: one paragraph (maximum 2,200 characters)
 - choices: two or three distinct optional player actions (maximum 160 characters each)
-- event: kind (none/clue/location/item) and detail (maximum 120 characters, empty for none)
+- event: kind, target (NPC name or quest title for named events; otherwise empty), detail (maximum 120 characters, empty for none)
 
 Model outputs are generated through Ollama structured JSON with temperature 0.5, 8192 context tokens, 640 output tokens, campaign seed + turn and keep-alive 0. Not all model runtimes are deterministically reproducible, and long histories may exhaust model context. Qwen3 thinking is disabled. The prompt asks for English narration and player agency. Choices are suggestions, not executed automatically.
 
@@ -107,7 +109,7 @@ A failed/invalid model response is recorded as no valid narration; mechanical co
 
 For first comparisons, freeze the scenario, starting location, seed, model tags/digests, inference settings and sequence of player actions. Record actual hardware, Ollama version and concurrency. The shared input remains identical across branches, but their worlds diverge; after divergence an action may fit one narrative better than another. This is a meaningful interactive test but not a controlled claim of equal narrative difficulty. Repeat with multiple scenarios and seeds.
 
-The dashboard currently reports *mechanical output diagnostics*: attempts, valid structured JSON, rejected explicit state proposals, malformed outputs, inference failures, accepted events and mean request latency. These are not creativity, narrative quality, safety or general reasoning scores. Demo timings and outputs are not model measurements. No automatic creativity score, model-voted Game Master, automated benchmark runner, detailed combat or NPC engine has been implemented yet.
+The dashboard currently reports *mechanical output diagnostics*: attempts, valid structured JSON, rejected explicit state proposals, malformed outputs, inference failures, accepted events and mean request latency. These are not creativity, narrative quality, safety or general reasoning scores. Demo timings and outputs are not model measurements. No automatic creativity score, model-voted Game Master, automated benchmark runner, detailed combat has been implemented yet. Persistent NPCs and quests are available in v0.2.
 
 Upcoming work: scripted scenario/action suites, objective memory probes, richer rules, independent human ratings, longer sessions and a cost/quality analysis.
 
