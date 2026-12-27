@@ -17,9 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"),
           "/Image-Setup.cmd": ("Image-Setup.cmd", "application/octet-stream"),
-          "/style.css": ("style.css", "text/css; charset=utf-8"),
-          "/art/briar-crossing.webp": ("art/briar-crossing.webp", "image/webp"),
-          "/art/rowan.webp": ("art/rowan.webp", "image/webp")}
+          "/style.css": ("style.css", "text/css; charset=utf-8")}
 CAMPAIGN = re.compile(r"^/api/campaigns/([0-9a-f]{32})(/turn)?$")
 ART = re.compile(r"^/api/campaigns/([0-9a-f]{32})/art(?:/(world|portrait|event|stop|settings))?$")
 BENCHMARK = re.compile(r"^/api/benchmarks/([0-9a-f]{32})(?:/(pause|resume|report.csv))?$")

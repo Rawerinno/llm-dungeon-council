@@ -24,7 +24,7 @@ try {
     if ($status.app -ne 'llm-dungeon-council' -or $status.token -ne $info.token) { throw 'Wrong local service.' }
     $html = Invoke-WebRequest "$origin/" -UseBasicParsing -TimeoutSec 5
     if ($html.Content -notmatch 'Dungeon Council') { throw 'Missing packaged HTML.' }
-    foreach ($asset in @('app.js','style.css','Image-Setup.cmd','art/briar-crossing.webp','art/rowan.webp')) {
+    foreach ($asset in @('app.js','style.css','Image-Setup.cmd')) {
         $assetResponse = Invoke-WebRequest "$origin/$asset" -UseBasicParsing -TimeoutSec 5
         if ($assetResponse.StatusCode -ne 200 -or $assetResponse.Content.Length -lt 100) { throw "Missing $asset" }
     }

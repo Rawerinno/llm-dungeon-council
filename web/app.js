@@ -164,7 +164,7 @@ async function loadSnapshot(token=selectionToken){
 }
 
 function bar(value,max,cls=''){const p=el('progress','',cls);p.max=max;p.value=value;p.setAttribute('aria-label',cls||'Progress');return p;}
-function artwork(id,url){const img=$(id);if(img.getAttribute('src')!==url)img.src=url;}
+function artwork(id,url){const img=$(id);img.hidden=!url;img.parentElement.classList.toggle('no-art',!url);if(url){if(img.getAttribute('src')!==url)img.src=url;}else img.removeAttribute('src');}
 const stats=[['wits','✧','Wits','investigate'],['presence','♧','Presence','talk'],['agility','➶','Agility','travel'],['might','⚔','Might','challenge']];
 function renderHero(c,art,pending){
  const hero=c.character||defaultCharacter, attributes=hero.attributes||{wits:2,presence:1,agility:1,might:2};
@@ -185,10 +185,9 @@ function renderHero(c,art,pending){
  updateTrade();
  const local=art?.source==='local-generated'&&art.manifest;
  const base='/api/campaigns/'+c.id+'/art/';
- artwork('scene-art',local?base+'world?generation='+art.manifest.generation:'/art/briar-crossing.webp');
- artwork('portrait-art',local?base+'portrait?generation='+art.manifest.generation:'/art/rowan.webp');
- const exact=c.scenario===defaultScenario&&hero.name===defaultCharacter.name&&hero.appearance===defaultCharacter.appearance&&hero.archetype===defaultCharacter.archetype;
- $('art-caption').textContent=local?'Scenario-specific artwork · generated locally':exact?'Original campaign artwork':'Preset artwork · illustrative, not specific to this scenario or character';
+ artwork('scene-art',local?base+'world?generation='+art.manifest.generation:null);
+ artwork('portrait-art',local?base+'portrait?generation='+art.manifest.generation:null);
+ $('art-caption').textContent=local?'Scenario-specific artwork · generated locally':art?.pending?'Creating your campaign artwork…':mode==='performance'?'Automatic visuals disabled':'No artwork generated yet';
  $('generate-art').disabled=!!pending||!!art?.busy||isArtSending||isSending||c.mode!=='live';
  $('stop-art').hidden=!art?.pending;$('stop-art').disabled=!!art?.pending?.stop;
  $('art-job-progress').hidden=!art?.pending;
@@ -302,9 +301,11 @@ function render(snapshot){
   top.append(name,el('span',label,'status-pill'+(last&&last.status!=='ok'&&!pending?' failed':'')));
   card.append(top);
   const recentArt=(snapshot.art?.events||[]).filter(e=>e.model===id).sort((a,b)=>b.turn-a.turn)[0];
-  const artFrame=el('figure','','branch-scene');const image=el('img');image.loading='lazy';
-  const picture=recentArt?'/api/campaigns/'+c.id+'/art/event/'+recentArt.index+'/'+recentArt.turn:(snapshot.art?.manifest?'/api/campaigns/'+c.id+'/art/world?generation='+snapshot.art.manifest.generation:'/art/briar-crossing.webp');
-  image.src=picture;image.alt=recentArt?'Illustrated scene, turn '+recentArt.turn:'Opening scene';const link=el('a');link.href=picture;link.target='_blank';link.rel='noopener noreferrer';link.append(image);artFrame.append(link,el('figcaption',recentArt?'Turn '+recentArt.turn+' · '+recentArt.location:snapshot.art?.manifest?'Opening world illustration':'Illustrative preset — local generator required'));card.append(artFrame);
+  const picture=recentArt?'/api/campaigns/'+c.id+'/art/event/'+recentArt.index+'/'+recentArt.turn:(snapshot.art?.manifest?'/api/campaigns/'+c.id+'/art/world?generation='+snapshot.art.manifest.generation:null);
+  if(picture){
+   const artFrame=el('figure','','branch-scene'),image=el('img');image.loading='lazy';image.src=picture;image.alt=recentArt?'Illustrated scene, turn '+recentArt.turn:'Opening scene';
+   const link=el('a');link.href=picture;link.target='_blank';link.rel='noopener noreferrer';link.append(image);artFrame.append(link,el('figcaption',recentArt?'Turn '+recentArt.turn+' · '+recentArt.location:'Opening world illustration'));card.append(artFrame);
+  }
   const state=el('div','','branch-state'),nums=el('div','','state-grid');
   for(const [label,value] of [['HP',s.hp+' / '+s.max_hp],['Supplies',s.supplies]]){
    const n=el('div');n.append(el('span',label),el('strong',value),bar(label==='HP'?s.hp:s.supplies,label==='HP'?s.max_hp:3,label==='HP'?'health':'supplies'));nums.append(n);

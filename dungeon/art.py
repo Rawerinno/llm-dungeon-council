@@ -105,7 +105,10 @@ def parameters(campaign, kind):
     if event:
         data = f"{campaign['seed']}:{event['model']}:{event['turn']}".encode()
         seed = int.from_bytes(hashlib.sha256(data).digest()[:4], "big") % (2**31 - 1)
-    return {"prompt": campaign.get("_visual_prompts", {}).get(kind) or image_prompt(campaign, kind),
+    prompt=image_prompt(campaign,kind)
+    refinement=campaign.get("_visual_prompts", {}).get(kind)
+    if refinement and not event:prompt+=" Supplemental visual direction: "+refinement
+    return {"prompt": prompt,
             "negative_prompt": "text, watermark, logo, graphic gore, explicit content",
             "width": width, "height": height, "steps": 14 if fast else 20, "cfg_scale": 7,
             "seed": seed, "batch_size": 1, "n_iter": 1, "send_images": True, "save_images": False}
@@ -177,7 +180,7 @@ class ArtManager:
             error = self.errors.get(ident)
             busy = bool(self.manager.pending or pending or self.manager.batch_owner or self.manager.memory_pending)
         manifest = self.manifest(ident)
-        return {"source": "local-generated" if manifest else "preset", "manifest": manifest,
+        return {"source": "local-generated" if manifest else "none", "manifest": manifest,
                 "pending": own, "busy": busy, "error": error, "events": self.events(ident), "event_limit": MAX_EVENT_IMAGES}
 
     def image(self, ident, kind):
