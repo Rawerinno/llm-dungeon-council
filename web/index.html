@@ -12,7 +12,7 @@
   <div id="world-backdrop" class="world-backdrop" aria-hidden="true" hidden></div>
   <main class="shell">
     <header class="masthead">
-      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p><span class="version">v1.2.0</span></p></div></div>
+      <div class="brand"><div class="crest" aria-hidden="true">✦</div><div><h1>Dungeon Council</h1><p><span class="version">v2.0.0</span></p></div></div>
       <div class="connection"><p id="connection" role="status">Checking Ollama…</p><button id="refresh-status" class="quiet" type="button" aria-label="Refresh model connection">Refresh</button></div>
     </header>
     <div class="layout">
@@ -24,7 +24,7 @@
         </nav>
         <section class="panel saved-panel"><div class="section-top"><h2>Saved campaigns</h2><button class="quiet" id="refresh-campaigns" type="button" aria-label="Refresh saved campaigns">↻</button></div><div id="campaigns" class="campaign-list"><p class="muted">No campaigns yet.</p></div><p id="campaign-list-status" class="status" role="status" hidden></p></section>
         <details class="rules help-rules"><summary>Game rules</summary>
-          <div id="fighter-help"><dl><dt>Checks &amp; saves</dt><dd>Roll D20 + ability modifier + proficiency if trained. Meet the DC.</dd><dt>Combat</dt><dd>Roll initiative, then attack or Dodge. Attacks target AC.</dd><dt>Recover</dt><dd>Second Wind heals 1d10 + 1; rests restore resources.</dd></dl><p>Level 1 Fighter subset of the 2024 SRD.</p></div>
+          <div id="expedition-help" hidden><dl><dt>Move &amp; strike</dt><dd>Select adjacent green tiles and hostile targets. Spend up to three movement points and one attack per round.</dd><dt>Party turns</dt><dd>End the round to let allies and enemies act. Ranged attacks require a clear line of sight.</dd><dt>Council</dt><dd>Five advisers support one director on major actions. Rolls and resources are engine-controlled.</dd></dl></div><div id="fighter-help"><dl><dt>Checks &amp; saves</dt><dd>Roll D20 + ability modifier + proficiency if trained. Meet the DC.</dd><dt>Combat</dt><dd>Roll initiative, then attack or Dodge. Attacks target AC.</dd><dt>Recover</dt><dd>Second Wind heals 1d10 + 1; rests restore resources.</dd></dl><p>Level 1 Fighter subset of the 2024 SRD.</p></div>
           <div id="legacy-help" hidden><p>Legacy adventures start with 12 HP and 3 supplies. Checks use the original Lantern rules.</p></div>
         </details>
       </aside>
@@ -34,8 +34,8 @@
           <form id="create-form" class="create-layout">
             <section class="panel create-world">
               <div class="section-top"><h3><span class="section-symbol" aria-hidden="true">✧</span> Your world</h3><button id="random-scenario" type="button" class="quiet">Shuffle scenario</button></div>
-              <label for="ruleset">Rules</label><select id="ruleset"><option value="srd-fighter-v1" selected>5E (2024) · Fighter level 1</option><option value="lantern-rules-v4">Legacy research rules</option></select>
-              <div id="fighter-preview" class="fighter-preview"><strong>Human Fighter · Soldier</strong><span>HP 14 · AC 19 · Proficiency +2</span><label for="fighter-weapon">Starting weapon</label><select id="fighter-weapon"><option value="longsword">Longsword + shield · Sap</option><option value="shortsword">Shortsword + shield · Vex</option><option value="greatsword">Greatsword · Graze</option></select></div>
+              <label for="ruleset">Rules</label><select id="ruleset"><option value="duskbound-expedition-v1" selected>Duskbound Expedition · six-model party RPG</option><option value="srd-fighter-v1">5E (2024) · Fighter level 1</option><option value="lantern-rules-v4">Legacy research rules</option></select>
+              <div id="expedition-intro" class="expedition-intro"><span class="exp-emblem" aria-hidden="true">✷</span><div><strong>Duskbound Expedition</strong><p>Three heroes. Six Game Masters. One shared fate.</p><small>Tactical battles · party progression · cinematic storytelling</small></div></div><div id="fighter-preview" class="fighter-preview"><strong>Human Fighter · Soldier</strong><span>HP 14 · AC 19 · Proficiency +2</span><label for="fighter-weapon">Starting weapon</label><select id="fighter-weapon"><option value="longsword">Longsword + shield · Sap</option><option value="shortsword">Shortsword + shield · Vex</option><option value="greatsword">Greatsword · Graze</option></select></div>
               <label for="scenario">Scenario prompt</label>
               <textarea id="scenario" rows="6" maxlength="3000" required placeholder="Describe the setting, your character and the story you want to explore…"></textarea>
               <div class="pair"><div><label for="title">Campaign name</label><input id="title" maxlength="100" required value="The Vanishing Lanterns"></div><div><label for="location">Starting location</label><input id="location" maxlength="120" required value="Village crossroads"></div></div>
@@ -55,7 +55,7 @@
               <input id="mode" type="hidden" value="live">
             </section>
             <section class="panel create-models">
-              <div class="section-top"><h3><span class="section-symbol" aria-hidden="true">♟</span> Game Master</h3><span id="selection-count" class="selection-count">Choose one</span></div>
+              <div class="section-top"><h3><span class="section-symbol" aria-hidden="true">♟</span> <span id="model-heading">Game Masters</span></h3><span id="selection-count" class="selection-count">Choose one</span></div>
               <fieldset><legend class="sr-only">Select an installed Game Master</legend><div id="models" class="models"></div></fieldset>
             </section>
             <section class="panel illustration-settings">
@@ -114,6 +114,7 @@
               </aside>
           <div class="section-top branch-heading"><h2 id="story-heading">Story</h2><select id="branch-focus" aria-label="Game Master view"><option value="">All Game Masters</option></select><button class="quiet" id="toggle-history" type="button" aria-pressed="false">History</button></div>
           <div id="branches" class="branch-grid" aria-live="polite"></div>
+          <section id="expedition-panel" class="panel expedition-panel" hidden aria-label="Expedition party and tactics"></section>
           <form id="action-form" class="panel action-form">
             <div class="section-top action-heading"><h2><span aria-hidden="true">✦</span> Your action</h2><button id="dice-sound" class="quiet dice-sound" type="button" aria-pressed="true" aria-label="Dice sound enabled">Sound on</button></div>
             <div id="fighter-quick-actions" class="fighter-quick-actions" hidden></div><label class="sr-only" for="action-text">Your action</label><textarea id="action-text" maxlength="600" rows="2" placeholder="Describe what you do…" required></textarea>
@@ -193,3 +194,4 @@
   </dialog>
 </body>
 </html>
+

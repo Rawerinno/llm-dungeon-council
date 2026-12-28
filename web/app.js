@@ -48,28 +48,35 @@ $('page-backdrop-toggle').onchange=()=>{
 };
 function symbol(value,cls='ui-symbol'){const icon=el('span',value,cls);icon.setAttribute('aria-hidden','true');return icon;}
 
-const FIGHTER='srd-fighter-v1',legacyActions=Array.from($('action-kind').options).map(o=>[o.value,o.textContent]);
+const FIGHTER='srd-fighter-v1',EXPEDITION='duskbound-expedition-v1';
+const isFighter=rules=>rules===FIGHTER||rules===EXPEDITION;
+const legacyActions=Array.from($('action-kind').options).map(o=>[o.value,o.textContent]);
 const fighterActions=[['auto','Automatic · GM decides'],['check','Ability / skill check'],['save','Saving throw'],['initiative','Roll initiative'],['attack','Attack'],['dodge','Dodge'],['second_wind','Second Wind'],['short_rest','Short rest'],['long_rest','Long rest'],['death_save','Death saving throw'],['recover','Wait to recover'],['move','Move · no roll'],['prepare','Prepare weapon'],['routine','Routine · no roll']];
+let expeditionScenarios=[],expeditionRoles=[],tacticalAction=null,tacticalTarget=null,tacticalCampaign=null,expeditionCouncilOpen=false;
 let fighterScenarios=[],fighterCharacter={},fighterWeapons={},fighterSkills={},legacyStarter={},lastScenario=-1,actionRules=null;
 const signed=v=>v<0?String(v):'+'+v;
 function randomScenario(){
- if(!fighterScenarios.length)return;
- let index=Math.floor(Math.random()*fighterScenarios.length);
- if(index===lastScenario&&fighterScenarios.length>1)index=(index+1)%fighterScenarios.length;
- lastScenario=index;const a=fighterScenarios[index];$('title').value=a.title;$('location').value=a.location;$('scenario').value=a.scenario;$('seed').value=String(crypto.getRandomValues(new Uint32Array(1))[0]>>>1);
+ const scenarios=$('ruleset').value===EXPEDITION?expeditionScenarios:fighterScenarios;
+ if(!scenarios.length)return;
+ let index=Math.floor(Math.random()*scenarios.length);
+ if(index===lastScenario&&scenarios.length>1)index=(index+1)%scenarios.length;
+ lastScenario=index;const a=scenarios[index];$('title').value=a.title;$('location').value=a.location;$('scenario').value=a.scenario;$('seed').value=String(crypto.getRandomValues(new Uint32Array(1))[0]>>>1);
 }
 function setupRules(){
- const fighter=$('ruleset').value===FIGHTER;
- $('fighter-help').hidden=!fighter;$('legacy-help').hidden=fighter;
+ const fighter=isFighter($('ruleset').value), expedition=$('ruleset').value===EXPEDITION;
+ $('expedition-intro').hidden=!expedition;
+ $('selection-count').textContent=expedition?'Six specialists':'Choose one';
+ $('fighter-help').hidden=!fighter||expedition;$('expedition-help').hidden=!expedition;$('legacy-help').hidden=fighter;
  $('fighter-preview').hidden=!fighter;$('random-scenario').hidden=!fighter;$('legacy-archetype').hidden=fighter;$('legacy-difficulty').hidden=fighter;
  if(fighter){$('appearance').value=fighterCharacter.appearance||'';randomScenario();}
  else{if(legacyStarter.title){$('title').value=legacyStarter.title;$('location').value=legacyStarter.location;$('scenario').value=legacyStarter.scenario;$('seed').value='42';}$('appearance').value=defaultCharacter.appearance||'';}
+ renderModels();
 }
 $('ruleset').onchange=setupRules;$('random-scenario').onclick=randomScenario;
 $('fighter-weapon').onchange=()=>{$('fighter-preview').querySelector('span').textContent='HP 14 · AC '+(fighterWeapons[$('fighter-weapon').value]?.ac||19)+' · Proficiency +2';};
 function fillOptions(id,items){const select=$(id);select.replaceChildren();for(const [v,label] of items){const o=el('option',label);o.value=v;select.append(o);}}
 function fighterFields(){
- const active=current?.campaign?.rules===FIGHTER,k=$('action-kind').value;
+ const active=isFighter(current?.campaign?.rules),k=$('action-kind').value;
  $('fighter-action-fields').hidden=!active||!['check','save','attack','prepare'].includes(k);
  $('fighter-check-fields').hidden=!['check','save'].includes(k);$('fighter-skill-wrap').hidden=k!=='check';
  $('fighter-advantage-wrap').hidden=!['check','save','attack'].includes(k);$('fighter-prepare-wrap').hidden=k!=='prepare';$('fighter-bonus-wrap').hidden=k!=='attack';
@@ -91,19 +98,23 @@ async function api(path,method='GET',body){
  return data;
 }
 function selectionChanged(){
- $('selection-count').textContent=chosen.size?'1 selected':'Choose one';
- $('create').disabled=isLoading||!chosen.size;
+ const expedition=$('ruleset').value===EXPEDITION;
+ $('model-heading').textContent=expedition?'The council':'Game Master';
+ $('selection-count').textContent=expedition?chosen.size+'/6 ready':chosen.size?'1 selected':'Choose one';
+ $('create').disabled=isLoading||chosen.size!==(expedition?6:1);
  updateBenchmarkEstimate();
 }
 function renderModels(){
+ const expedition=$('ruleset').value===EXPEDITION, installedModels=Object.keys(catalog).filter(m=>ollama?.models?.[m]?.installed);
+ if(expedition){chosen.clear();for(const m of installedModels)chosen.add(m);}else if(chosen.size!==1){chosen.clear();if(installedModels.length)chosen.add(installedModels[0]);}
  for(const [container,selection] of [['models',chosen],['benchmark-models',benchmarkChosen]]){
   const box=$(container);box.replaceChildren();
   for(const [id,name] of Object.entries(catalog)){
    const installed=!!ollama?.models?.[id]?.installed;
    if(!installed)selection.delete(id);
-   const label=el('label','','model-toggle'),input=el('input');input.type=container==='models'?'radio':'checkbox';if(container==='models')input.name='story-model';input.value=id;input.checked=selection.has(id);input.disabled=!installed;
+   const label=el('label','','model-toggle'),input=el('input');input.type=container==='models'&&!expedition?'radio':'checkbox';if(container==='models')input.name='story-model';input.value=id;input.checked=selection.has(id);input.disabled=!installed||(container==='models'&&expedition);
    input.addEventListener('change',()=>{if(container==='models')selection.clear();if(input.checked)selection.add(id);else selection.delete(id);selectionChanged();});
-   label.append(input,el('span',name),el('small',installed?'':'Not installed'));box.append(label);
+   label.append(input,el('span',name),el('small',!installed?'Not installed':container==='models'&&expedition?(expeditionRoles[Object.keys(catalog).indexOf(id)]||'Council'):''));box.append(label);
   }
  }
  selectionChanged();
@@ -118,7 +129,7 @@ function showScreen(next,scroll=false){
  if(next==='play'&&!activeId)next='new';
  if(next==='play'&&!$('review-panel').hidden){$('review-panel').hidden=true;$('review-toggle').textContent='Open blind review';setBlindUI(false);}
  screen=next;document.body.dataset.view=next;updateBackdropVisibility();
- const helpFighter=next==='new'?$('ruleset').value===FIGHTER:current?.campaign?.rules===FIGHTER;$('fighter-help').hidden=!helpFighter;$('legacy-help').hidden=helpFighter;
+ const helpRules=next==='new'?$('ruleset').value:current?.campaign?.rules;const helpFighter=isFighter(helpRules);$('fighter-help').hidden=helpRules!==FIGHTER;$('expedition-help').hidden=helpRules!==EXPEDITION;$('legacy-help').hidden=helpFighter;
  $('empty').hidden=next!=='new';$('active').hidden=next!=='play';$('research-workspace').hidden=next!=='research';
  $('nav-play').disabled=!activeId;
  for(const id of ['new','play','research']){const n=$('nav-'+id);n.classList.toggle('selected',id===next);if(id===next)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');}
@@ -126,7 +137,7 @@ function showScreen(next,scroll=false){
  if(current)$('research-campaign-name').textContent=current.campaign.title;
  if(scroll)window.scrollTo(0,0);
 }
-$('nav-new').onclick=()=>{if(screen!=='new'&&$('ruleset').value===FIGHTER)randomScenario();showScreen('new',true);};
+$('nav-new').onclick=()=>{if(screen!=='new'&&isFighter($('ruleset').value))randomScenario();showScreen('new',true);};
 $('nav-play').onclick=()=>showScreen('play',true);
 $('nav-research').onclick=()=>{selectResearchView(current?'evaluation':'benchmark');showScreen('research',true);};
 $('tab-evaluation').onclick=()=>selectResearchView('evaluation');
@@ -139,7 +150,7 @@ async function refreshStatus(initial=false){
   const x=await api('/api/status');catalog=x.catalog;ollama=x.ollama;archetypes=x.archetypes||{};equipment=x.equipment||{};defaultScenario=x.default_scenario;defaultCharacter=x.default_character||{};
   $('connection').textContent=ollama.available?'Ollama · '+Object.values(ollama.models).filter(m=>m.installed).length+'/6 ready':'Start Ollama';
   if(initial){$('title').value=x.default_title;$('scenario').value=x.default_scenario;$('location').value=x.default_location;chosen=new Set(Object.keys(catalog).filter(m=>ollama?.models?.[m]?.installed).slice(0,1));benchmarkChosen=new Set(chosen);$('trade-item').replaceChildren();for(const [id,item] of Object.entries(equipment)){const o=el('option',item.name+' · '+item.price+' coins');o.value=id;$('trade-item').append(o);}$('character-name').value=defaultCharacter.name||'Rowan';$('appearance').value=defaultCharacter.appearance||'';$('archetype').replaceChildren();for(const [id,a] of Object.entries(archetypes)){const o=el('option',a.label);o.value=id;$('archetype').append(o);}}
-  fighterScenarios=x.fighter_scenarios||[];fighterCharacter=x.fighter_character||{};fighterSkills=x.fighter_skills||{};fighterWeapons=x.fighter_weapons||{};
+  expeditionScenarios=x.expedition_scenarios||[];expeditionRoles=x.expedition_roles||[];fighterScenarios=x.fighter_scenarios||[];fighterCharacter=x.fighter_character||{};fighterSkills=x.fighter_skills||{};fighterWeapons=x.fighter_weapons||{};
   legacyStarter={title:x.default_title,scenario:x.default_scenario,location:x.default_location};
   if(initial){fillOptions('fighter-ability',Object.keys(fighterCharacter.scores||{}).map(a=>[a,a]));fillOptions('fighter-skill',[['','None'],...Object.entries(fighterSkills).map(([skill,ability])=>[skill,skill+' · '+ability])]);fillOptions('fighter-prepare',Object.entries(fighterWeapons).map(([id,w])=>[id,w.name+' · '+w.mastery]));setupRules();}
   renderModels();document.body.classList.add('ready');
@@ -213,7 +224,7 @@ $('confirm-delete').onclick=async()=>{
 };
 $('refresh-campaigns').onclick=listCampaigns;
 $('create-form').onsubmit=async ev=>{
- ev.preventDefault();if(isLoading||chosen.size!==1){message('create-status','Choose one installed Game Master.',true);return;}
+ ev.preventDefault();if(isLoading||chosen.size!==($('ruleset').value===EXPEDITION?6:1)){message('create-status',$('ruleset').value===EXPEDITION?'Install all six council models.':'Choose one installed Game Master.',true);return;}
  isLoading=true;$('create').disabled=true;message('create-status','Creating campaign…');
  try{
   const x=await api('/api/campaigns','POST',{title:$('title').value,scenario:$('scenario').value,location:$('location').value,mode:$('mode').value,ruleset:$('ruleset').value,weapon:$('fighter-weapon').value,seed:Number($('seed').value),concurrency:Number($('concurrency').value),models:[...chosen],character_name:$('character-name').value,archetype:$('archetype').value,appearance:$('appearance').value,quest_title:$('quest-title').value,quest_objective:$('quest-objective').value,npc_name:$('npc-name').value,npc_description:$('npc-description').value,difficulty:$('difficulty').value,narration:$('narration-style').value,illustrations:{mode:$('art-mode').value,refine:$('refine-art').checked,quality:$('art-quality').value,backend:$('art-backend').value,scope:$('art-scope').value,background:$('background-art').checked,reuse:$('reuse-art').checked,turn_images:$('art-turn-images').value}});
@@ -443,8 +454,8 @@ function renderArtMonitor(art){
  $('art-queue-count').textContent=((job.remaining||[]).length+(art.queued||[]).length)+' waiting · '+job.completed+'/'+job.total+' completed';
 }
 function renderHero(c,art,pending){
- const hero=c.character||defaultCharacter, attributes=hero.attributes||{wits:2,presence:1,agility:1,might:2};
- const fighter=c.rules===FIGHTER, s=c.branches[c.models[0]].state;
+ const s=c.branches[c.models[0]].state,hero=s.character||c.character||defaultCharacter, attributes=hero.attributes||{wits:2,presence:1,agility:1,might:2};
+ const fighter=isFighter(c.rules);
  if(actionRules!==c.rules){fillOptions('action-kind',fighter?fighterActions:legacyActions);$('action-kind').value='auto';actionRules=c.rules;}
  $('fighter-vitals').hidden=!fighter;$('fighter-sheet').hidden=!fighter;$('fighter-quick-actions').hidden=!fighter;
  if(fighter){
@@ -464,7 +475,7 @@ function renderHero(c,art,pending){
  }
 
  $('hero-name').textContent=c.character?hero.name:'Adventurer (legacy rules)';
- $('hero-class').textContent=fighter?'Level 1 Fighter · Human Soldier':archetypes[hero.archetype]?.label||'Investigator';
+ $('hero-class').textContent=fighter?'Level '+(hero.level||1)+' Fighter · Human Soldier':archetypes[hero.archetype]?.label||'Investigator';
  $('hero-appearance').textContent=c.character?hero.appearance:'';
  $('hero-attributes').replaceChildren();
  if(fighter){
@@ -675,7 +686,7 @@ function renderDice(c,pending){
  panel.hidden=!!pending||!Number.isInteger(m?.roll)||m.roll<1||m.roll>20;
  if(panel.hidden)return;
  const modifier=Number.isInteger(m.modifier)?m.modifier:0;
- const selected=m.selected_roll??m.roll,total=m.total??selected+modifier,expression=(m.rolls?.length>1?m.rolls.join(' / ')+' → ':'')+selected+(modifier<0?' − '+Math.abs(modifier):' + '+modifier)+' = '+total+(Number.isInteger(m.target)?' · '+(m.kind==='attack'?'AC ':'DC ')+m.target:'');
+ const selected=m.selected_roll??m.roll,total=m.total??selected+modifier,expression=(m.rolls?.length>1?m.rolls.join(' / ')+' → ':'')+selected+(modifier<0?' − '+Math.abs(modifier):' + '+modifier)+' = '+total+(Number.isInteger(m.target)?' · '+(['attack','shoot'].includes(m.kind)?'AC ':'DC ')+m.target:'');
  const shared=c.models.length>1&&!model;
  const result=shared?'Shared roll':m.kind==='initiative'?'Initiative':m.kind==='attack'?(m.success?'Hit':'Miss'):m.success?'Success':'Failed';
  $('dice-turn').textContent='Turn '+row.turn;
@@ -712,18 +723,89 @@ $('cancel-roll').onclick=async()=>{
 };
 
 
+
+function submitTactical(kind,text,extra={}){
+ if(!current||$('send').disabled||isSending)return;
+ tacticalAction={kind,text,...extra};$('action-text').value=text;
+ $('action-form').requestSubmit();
+}
+function renderExpedition(c,locked){
+ const panel=$('expedition-panel'),enabled=c.rules===EXPEDITION;
+ panel.hidden=!enabled;$('active').classList.toggle('expedition-mode',enabled);
+ if(!enabled)return;
+ if(tacticalCampaign!==c.id){tacticalCampaign=c.id;tacticalTarget=null;expeditionCouncilOpen=false;}
+ const branch=c.branches[c.models[0]],s=branch.state,ex=s.expedition,b=ex.battle;
+ // Only rebuild when the actual state changes or the input lock changes.
+ const key=[c.id,c.turn,locked,tacticalTarget,branch.history.at(-1)?.status].join('|');
+ if(panel.dataset.key===key)return;panel.dataset.key=key;panel.replaceChildren();
+ const heading=el('div','','expedition-heading');
+ heading.append(el('div',b?'Tactical encounter':'Expedition party','expedition-eyebrow'),el('strong',b?'Round '+b.round:'Level '+ex.level));
+ panel.append(heading);
+ const party=el('div','','exp-party');
+ const roster=[{id:'hero',name:s.character.name,role:'Fighter',hp:s.hp,max_hp:s.max_hp},...ex.party];
+ for(const person of roster){
+  const card=el('div','','exp-party-card'+(person.hp===0?' down':''));
+  const crest=el('span',person.id==='hero'?'⚔':person.id==='mara'?'⛨':'➶','exp-crest');
+  const body=el('div','','exp-party-info');body.append(el('strong',person.name),el('small',person.role),bar(person.hp,person.max_hp,'health'));
+  card.append(crest,body,el('span',person.hp+'/'+person.max_hp,'exp-hp'));party.append(card);
+ }
+ panel.append(party);
+ const progress=el('div','','exp-progression');progress.append(el('span','✦ '+ex.xp+' XP'),bar(ex.level===5?100:ex.xp%100,100,'exp-xp'),el('span','◈ '+ex.coins+' coin'),el('span',ex.victories+' victories'));panel.append(progress);
+ if(b){
+  const resources=el('div','','exp-resources');
+  for(const [icon,label,n,max] of [['➜','Movement',b.movement,3],['⚔','Action',b.action,1],['✧','Bonus',b.bonus,1]]){
+   const meter=el('div','','exp-resource');meter.append(el('span',icon+' '+label),el('strong','●'.repeat(n)+'○'.repeat(max-n)));resources.append(meter);
+  }panel.append(resources);
+  const p=b.units[0],distance=(a,t)=>Math.abs(a.x-t.x)+Math.abs(a.y-t.y),live=b.units.filter(u=>u.hp>0&&u.side==='enemy');
+  let chosen=live.find(u=>u.id===tacticalTarget)||live.slice().sort((a,t)=>distance(p,a)-distance(p,t))[0];tacticalTarget=chosen?.id||null;
+  const board=el('div','','exp-board');board.setAttribute('aria-label','Tactical battlefield, eight columns and five rows');
+  for(let y=0;y<b.height;y++)for(let x=0;x<b.width;x++){
+   const u=b.units.find(u=>u.x===x&&u.y===y&&u.hp>0),wall=b.walls.some(w=>w[0]===x&&w[1]===y);
+   const adjacent=!wall&&!u&&distance(p,{x,y})===1&&b.movement>0;
+   const cell=el('button','','exp-tile'+(wall?' wall':u?' unit '+u.side+(u.id===tacticalTarget?' targeted':''):adjacent?' walkable':''));
+   cell.type='button';cell.dataset.x=x;cell.dataset.y=y;
+   cell.disabled=locked||(!adjacent&&u?.side!=='enemy');
+   if(u){cell.append(el('span',u.id==='hero'?'⚔':u.id==='mara'?'⛨':u.id==='sable'?'➶':'✦','exp-token'),el('small',u.name.split(' ')[0]),el('span',u.hp+'/'+u.max_hp,'exp-unit-hp'));cell.dataset.unit=u.id;cell.setAttribute('aria-label',u.name+', '+u.hp+' hit points'+(u.id===tacticalTarget?', selected target':''));if(u.side==='enemy'){cell.setAttribute('aria-pressed',String(u.id===tacticalTarget));cell.onclick=()=>{tacticalTarget=u.id;renderExpedition(c,locked);};}}
+   else{cell.setAttribute('aria-label',(wall?'Wall':adjacent?'Move to':'Tile')+' '+(x+1)+', '+(y+1));if(adjacent){cell.append(el('span','·','exp-step'));cell.onclick=()=>submitTactical('step','Move across the battlefield.',{x,y});}}
+   board.append(cell);
+  }
+  panel.append(board);
+  const targetLine=el('div','Target: '+(chosen?chosen.name+' · '+distance(p,chosen)+' tiles · AC '+chosen.ac:'None'),'exp-target');panel.append(targetLine);
+  const actions=el('div','','exp-actions');
+  const add=(icon,label,kind,text,disabled,extra={})=>{const btn=el('button',icon+' '+label,kind==='end_round'?'primary':'secondary');btn.type='button';btn.dataset.tactical=kind;btn.disabled=locked||disabled;btn.onclick=()=>submitTactical(kind,text,extra);actions.append(btn);};
+  const canSee=t=>{const dx=t.x-p.x,dy=t.y-p.y,n=Math.max(Math.abs(dx),Math.abs(dy))*2;for(let i=1;i<n;i++)if(b.walls.some(w=>w[0]===Math.floor(p.x+dx*i/n+.5)&&w[1]===Math.floor(p.y+dy*i/n+.5)))return false;return true;};
+  add('⚔','Strike','attack','Strike '+(chosen?.name||'enemy')+'.',!b.action||!chosen||distance(p,chosen)>1,{target_id:chosen?.id,second_wind:false,advantage:'normal'});
+  add('➶','Bow shot','shoot','Shoot '+(chosen?.name||'enemy')+'.',!b.action||!chosen||distance(p,chosen)>4||!canSee(chosen),{target_id:chosen?.id});
+  add('⛨','Guard','dodge','Take a defensive stance.',!b.action);
+  add('♥','Second Wind','second_wind','Use Second Wind.',!b.bonus||!s.second_wind);
+  add('»','End round','end_round','End my round. Companions and enemies take their turns.',false);
+  panel.append(actions);
+  const log=el('details','','exp-log');log.append(el('summary','Combat log'));for(const line of b.log||[])log.append(el('p',line));panel.append(log);
+ }else{
+  const path=el('div','','exp-explore');path.append(el('span','✷  Explore, negotiate, or prepare for battle.'),el('span','Companions act autonomously in encounters.'));panel.append(path);
+ }
+ const council=el('details','','exp-council');council.open=expeditionCouncilOpen;council.addEventListener('toggle',()=>{if(council.isConnected)expeditionCouncilOpen=council.open;});
+ const reviewed=[...branch.history].reverse().find(row=>row.council_advice?.length);
+ council.append(el('summary','Six-model council'+(reviewed?' · turn '+reviewed.turn:'')));
+ const reports=reviewed?.council_advice||[];
+ for(const member of c.council||[]){
+  const report=reports.find(r=>r.model===member.model);const item=el('div','','exp-council-row');
+  item.append(el('strong',member.role),el('span',catalog[member.model]||member.model),el('small',report?report.status==='ok'?report.advice:'Adviser unavailable':member.model===reviewed?.director?'Narrated the outcome':'Ready for the next major turn'));council.append(item);
+ }panel.append(council);
+}
+
 function render(snapshot){
  const {campaign:c,pending,metrics}=snapshot;const artBusy=!!snapshot.art?.busy||isArtSending;const artBlocking=!!(snapshot.art?.blocking??snapshot.art?.busy)||isArtSending;const memoryBusy=!!snapshot.memory?.pending;
  showScreen(screen);
  $('campaign-title').textContent=c.title;$('campaign-scenario').textContent=c.scenario;
  const shownModel=c.models.length===1?c.models[0]:branchFocus;
  $('scene-location').textContent=shownModel?c.branches[shownModel].state.location:(c.location||'Parallel adventures');
- $('campaign-mode').textContent=(c.rules===FIGHTER?'Fighter · Level 1':c.mode==='demo'?'Archived simulation':'Live Ollama')+(shownModel?' · '+(catalog[shownModel]||shownModel):' · '+c.models.length+' GMs');
+ $('campaign-mode').textContent=(c.rules===EXPEDITION?'Duskbound Expedition · Six-member council':c.rules===FIGHTER?'Fighter · Level 1':c.mode==='demo'?'Archived simulation':'Live Ollama')+(shownModel?' · '+(catalog[shownModel]||shownModel):' · '+c.models.length+' GMs');
  renderHero(c,snapshot.art,pending);
  renderDice(c,pending);
  $('review-toggle').disabled=!c.turn;$('export-research').disabled=!c.turn;$('reveal-research').disabled=!c.turn;
  const oldReview=$('review-turn').value;if($('review-turn').options.length!==c.turn){$('review-turn').replaceChildren();for(let t=c.turn;t>=1;t--){const o=el('option','Turn '+t);o.value=String(t);$('review-turn').append(o);}if(oldReview&&Number(oldReview)<=c.turn)$('review-turn').value=oldReview;}
- $('turn-count').textContent=c.turn;$('model-count').textContent=c.models.length;$('campaign-seed').textContent=c.seed;
+ $('turn-count').textContent=c.turn;$('model-count').textContent=c.council?.length||c.models.length;$('campaign-seed').textContent=c.seed;
  const finished=c.mode!=='live'||Object.values(c.branches).every(b=>b.state.status==='ended')||c.turn>=100;
  $('send').disabled=!!pending||artBlocking||memoryBusy||isSending||diceIsRolling||diceCancelling||finished;$('action-kind').disabled=!!pending||artBlocking||memoryBusy||finished;$('action-text').disabled=!!pending||artBlocking||memoryBusy||finished;
  if(pending)message('turn-status',pending.phase==='interpreting'?'Interpreting action…':pending.phase==='awaiting_roll'?(pending.prediction==='ready'?'GM ready · roll the D20.':pending.prediction==='preparing'?'GM preparing · roll whenever you’re ready.':'Roll the D20 below to continue.'):pending.phase==='cancelled'?'Cancelling action…':'Game Master is responding…');
@@ -734,15 +816,17 @@ function render(snapshot){
  else message('turn-status',c.turn?'Turn '+c.turn+' saved.':'Describe your action.');
  renderMemory(snapshot);
  const focus=$('branch-focus');if(focus.options.length!==c.models.length+1||[...focus.options].slice(1).some((o,i)=>o.value!==c.models[i])){focus.replaceChildren();const all=el('option','All Game Masters');all.value='';focus.append(all);for(const id of c.models){const o=el('option',catalog[id]||id);o.value=id;focus.append(o);}}if(branchFocus&&!c.models.includes(branchFocus))branchFocus='';focus.value=branchFocus;focus.hidden=c.models.length===1;$('story-heading').textContent=c.models.length===1?'Story':'Parallel adventures'; 
- const fighter=c.rules===FIGHTER;
+ const fighter=isFighter(c.rules);
  if(fighter){
   const s=c.branches[c.models[0]].state;const box=$('fighter-quick-actions');box.replaceChildren();
   let actions=s.hp===0?(s.stable?[['recover','Recover','I wait until I regain consciousness.']]:[['death_save','Death save','I make a death saving throw.']]):s.encounter?[['attack','Attack','I attack with my equipped weapon.'],['dodge','Dodge','I dodge the opponent’s attacks.']]:[['initiative','Start combat','I prepare to fight the opponent.'],['short_rest','Short rest','I take a short rest.'],['long_rest','Long rest','I take a long rest.']];
-  if(s.hp>0&&s.second_wind>0)actions.push(['second_wind','Second Wind','I use Second Wind.']);
+  if(c.rules===EXPEDITION&&s.expedition.battle)actions=[];
+  if(s.hp>0&&s.second_wind>0&&!(c.rules===EXPEDITION&&s.expedition.battle))actions.push(['second_wind','Second Wind','I use Second Wind.']);
   for(const [kind,label,action] of actions){const button=el('button',label,'secondary');button.type='button';button.dataset.kind=kind;button.disabled=$('send').disabled;button.onclick=()=>{$('action-kind').value=kind;$('action-text').value=action;fighterFields();$('action-text').focus();};box.append(button);}
   $('action-kind').disabled=$('send').disabled;
   for(const input of $('fighter-action-fields').querySelectorAll('input,select'))input.disabled=$('send').disabled;
  }
+ renderExpedition(c,$('send').disabled);
  const grid=$('branches');grid.replaceChildren();grid.classList.toggle('focused',!!branchFocus||c.models.length===1);
  for(const id of c.models){
   if(branchFocus&&id!==branchFocus)continue;
@@ -815,12 +899,12 @@ function render(snapshot){
 }
 $('action-form').onsubmit=async ev=>{
  ev.preventDefault();if(!current||current.pending||(current.art?.blocking??current.art?.busy)||isArtSending||isSending||diceIsRolling||diceCancelling)return;
- const id=activeId,token=selectionToken;
+ const id=activeId,token=selectionToken,explicit=tacticalAction;tacticalAction=null;
  unlockDiceAudio();
  isSending=true;$('send').disabled=true;message('turn-status','Submitting action…');
  try{
-  await api('/api/campaigns/'+id+'/turn','POST',{kind:$('action-kind').value,text:$('action-text').value,expected_turn:current.campaign.turn,manual_roll:true,art_model:branchFocus||current.campaign.models[0],...(current.campaign.rules===FIGHTER?fighterActionData():['buy','sell','equip'].includes($('action-kind').value)?{item_id:$('trade-item').value}:{})});
-  if(token===selectionToken){$('action-text').value='';if(current?.campaign.rules===FIGHTER){$('action-kind').value='auto';$('fighter-bonus').checked=false;fighterFields();}}
+  await api('/api/campaigns/'+id+'/turn','POST',{kind:$('action-kind').value,text:$('action-text').value,expected_turn:current.campaign.turn,manual_roll:true,art_model:branchFocus||current.campaign.models[0],...(isFighter(current.campaign.rules)?fighterActionData():['buy','sell','equip'].includes($('action-kind').value)?{item_id:$('trade-item').value}:{}),...explicit});
+  if(token===selectionToken){$('action-text').value='';if(isFighter(current?.campaign.rules)){$('action-kind').value='auto';$('fighter-bonus').checked=false;fighterFields();}}
  }catch(e){if(token===selectionToken){message('turn-status',e.message,true);isSending=false;$('send').disabled=false;return;}}
  finally{isSending=false;}
  if(token===selectionToken)await loadSnapshot(token);
@@ -881,3 +965,4 @@ async function loadResearch(){
 $('reveal-research').onclick=()=>{const opening=$('research-summary').hidden;$('research-summary').hidden=!opening;$('reveal-research').textContent=opening?'Hide model comparison':'Show model comparison';if(opening){if(!$('review-panel').hidden){$('review-panel').hidden=true;$('review-toggle').textContent='Open blind review';setBlindUI(false);}loadResearch();}};
 $('export-research').onclick=()=>{if(!activeId)return;const a=el('a');a.href='/api/campaigns/'+activeId+'/research.csv';a.download='dungeon-research-'+activeId+'.csv';document.body.append(a);a.click();a.remove();};
 (async()=>{refreshImageStatus();await refreshStatus(true);await initializeBenchmarks();const campaigns=await listCampaigns();let last=null;try{last=localStorage.getItem('dungeon-active');}catch(_){}if(campaigns.some(c=>c.id===last))await openCampaign(last);})();
+

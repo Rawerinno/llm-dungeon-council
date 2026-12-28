@@ -1,6 +1,16 @@
-# LLM Dungeon Council · v1.2.0
+# LLM Dungeon Council · v2.0.0
 
 A local, original tabletop-style RPG laboratory by Diogo Barros. Compare how small language models act as independent Game Masters under a shared scenario, player actions and controlled dice rolls.
+
+## v2.0.0 — Duskbound Expedition
+
+An original party-based tactical RPG mode, selected by default in New campaign. All six installed Ollama models cooperate in one canonical adventure: Story Director (Llama), Tactician (Qwen), Worldkeeper (Gemma), Companion Writer (Ministral), Quest Weaver (Phi), and Cinematic Designer (Granite). Five concise structured advisory calls feed one director response. Advice cannot change deterministic combat or resources; unavailable advisers are recorded and the director continues. Council reports can be expanded beneath the party panel. Minor grid steps, guard and in-combat healing resolve locally without model calls to keep combat responsive. Major actions, initiative, attacks and round resolution use the council. The original Fighter and legacy modes remain available.
+
+- Three original shuffled opening adventures, a player Fighter and two autonomous allies: Mara Vale and Sable Flint.
+- A tactical 8×5 battlefield, walls, 3 movement points, 1 action and 1 bonus action per round. Click green adjacent tiles to move, select hostile tiles to target, use Strike or Bow Shot (4-tile range and wall line of sight), Guard or Second Wind, then End round for ally and opponent turns. The seeded d20 still waits for the player's roll; narration is prepared in the background without revealing or committing the outcome.
+- Defeat squads to earn XP and coins; level up to 5, gaining HP and eventually proficiency. Camp rests also recover companions. The expedition ends if the hero falls.
+- Responsive obsidian/copper tactical UI, animated target highlights, HP and resource meters, combat log and reduced-motion support. Existing local illustration/backdrop workflow remains available.
+- New mode requires six models; parallel adviser calls can be configured from 1–3. Actual latency depends on local model loading/hardware, and prepared narration may not finish before a very fast dice click. This is a grid-based prototype with original mechanics, not a reconstruction of another game or a complete 5E rules implementation. Coins are currently a progression counter, not a shop currency.
 
 ## v1.2.0 — Predictive dice resolution
 
@@ -197,3 +207,4 @@ New and completed campaigns are stored at data/campaigns.sqlite3 (or the chosen 
 CI additionally runs a browser smoke test with Playwright, using local HTTP fixtures for Ollama and Stable Diffusion. The Windows executable is also smoke-tested against the Ollama fixture. No real model weights or actual inference are required for these checks.
 
 **Repository licence:** to be selected by the owner. Third-party models retain their own licenses and terms.
+

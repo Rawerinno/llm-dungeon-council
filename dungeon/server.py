@@ -7,7 +7,7 @@ import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
-from . import __version__, engine, ollama, world, combat, advanced, research, cinematic, fighter
+from . import __version__, engine, ollama, world, combat, advanced, research, cinematic, fighter, expedition
 from .art import ArtManager, settings as illustration_settings
 from .memory import MemoryManager
 from .benchmark import BenchmarkManager, catalog as benchmark_catalog
@@ -99,7 +99,7 @@ def handler_for(manager, status=ollama.status, launch_token=None, art_generator=
                 return self.respond(200, {"app": "llm-dungeon-council", "token": launch_token})
             if path == "/api/status":
                 return self.respond(200, {"version": __version__, "catalog": engine.MODELS,
-                                          "ollama": status(), "rules": fighter.RULES_VERSION,"fighter_scenarios":fighter.SCENARIOS,"fighter_character":fighter.character({}),"fighter_skills":fighter.SKILLS,"fighter_weapons":fighter.WEAPONS,"equipment":advanced.EQUIPMENT, "archetypes": world.ARCHETYPES, "default_character": world.character({}), "default_quest": world.DEFAULT_QUEST,
+                                          "ollama": status(), "rules": fighter.RULES_VERSION,"fighter_scenarios":fighter.SCENARIOS,"expedition_scenarios":expedition.SCENARIOS,"expedition_roles":expedition.ROLES,"fighter_character":fighter.character({}),"fighter_skills":fighter.SKILLS,"fighter_weapons":fighter.WEAPONS,"equipment":advanced.EQUIPMENT, "archetypes": world.ARCHETYPES, "default_character": world.character({}), "default_quest": world.DEFAULT_QUEST,
                                           "default_scenario": engine.DEFAULT_SCENARIO,
                                           "default_title": engine.DEFAULT_TITLE, "default_location": engine.DEFAULT_LOCATION})
             if path == "/api/benchmark-suites":
@@ -268,3 +268,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

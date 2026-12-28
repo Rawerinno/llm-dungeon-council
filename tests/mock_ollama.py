@@ -29,6 +29,8 @@ class Handler(BaseHTTPRequestHandler):
             text=prompt["player_action"].lower()
             kind="initiative" if "fight" in text else "attack" if "attack" in text else "short_rest" if "rest" in text else "check"
             content={"kind":kind,"ability":"STR","skill":"Athletics","dc":10,"advantage":"normal","foe_name":"Test raider","weapon":"longsword","second_wind":False}
+        elif "advice" in props:
+            content={"advice":"Keep the next choice grounded in the party’s immediate situation."}
         elif "answer" in props:
             content={"answer":prompt["memory"][0]["detail"]}
         elif "world" in props:
@@ -55,3 +57,4 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=="__main__":
     ThreadingHTTPServer(("127.0.0.1",11434),Handler).serve_forever()
+

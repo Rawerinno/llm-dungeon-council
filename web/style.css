@@ -514,3 +514,62 @@ button:enabled:hover{filter:brightness(.85)}
 .dice-result.awaiting button.dice-stage{transition:box-shadow .16s,background .16s,filter .15s}
 .scene-thumbnail{transition:opacity .15s,border-color .15s,filter .15s}
 @media(prefers-reduced-motion:reduce){button,.dice-result.awaiting button.dice-stage,.scene-thumbnail{transition:none}}
+
+
+/* Duskbound: distinct obsidian, copper and moonstone tactical interface. */
+.expedition-intro{display:flex;align-items:center;gap:14px;border:1px solid #aa86596b;background:linear-gradient(125deg,#332a27,#1a202b);border-radius:11px;padding:13px;margin:12px 0;box-shadow:inset 0 0 25px #e6a6680b}
+.exp-emblem{font-size:38px;color:#edc18b;text-shadow:0 0 17px #e9af74aa;line-height:1;animation:exp-breathe 4s ease-in-out infinite}
+.expedition-intro strong{font-family:Georgia,serif;font-size:19px;color:#ffe4b9;letter-spacing:.025em}
+.expedition-intro p{font-size:13px;margin:4px 0;color:#e4e0da}
+.expedition-intro small{font-size:11px;color:#b9adb4}
+#active.expedition-mode{grid-template-areas:"scene hero" "heading hero" "story hero" "tactics hero" "action hero" "dice hero" "monitor hero"}
+#active>.expedition-panel{grid-area:tactics;min-width:0;margin:0;position:relative;overflow:hidden;padding:15px;background:linear-gradient(135deg,#24212ded,#111923f5);border:1px solid #ab88695e;box-shadow:0 12px 30px #0005,inset 0 0 28px #c28b4f0a;border-radius:12px}
+.expedition-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;border-bottom:1px solid #a68b7955;padding-bottom:8px}
+.expedition-eyebrow{font-family:Georgia,serif;letter-spacing:.07em;color:#ffe0ad;font-size:20px;font-weight:600}
+.expedition-heading>strong{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:#b8c5ed}
+.exp-party{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.exp-party-card{display:flex;align-items:center;gap:8px;min-width:0;padding:9px 7px;background:linear-gradient(135deg,#3b343d,#222e3d);border:1px solid #77647588;border-radius:8px;transition:opacity .2s,transform .2s}
+.exp-party-card.down{opacity:.5;filter:grayscale(.7)}
+.exp-crest{font-size:24px;color:#f0d19f;text-shadow:0 0 10px #eebc7266}
+.exp-party-info{min-width:0;flex:1;display:grid;gap:2px}
+.exp-party-info strong{font-size:12px;color:#f7ecd9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.exp-party-info small{color:#c3b9c9;font-size:10px}
+.exp-party-info progress{width:100%;height:4px;margin:3px 0}
+.exp-hp{font-size:10px;color:#e9d8c6;white-space:nowrap;font-variant-numeric:tabular-nums}
+.exp-progression{display:flex;align-items:center;gap:9px;color:#c9b9be;font-size:11px;margin:12px 0 4px;flex-wrap:wrap}
+.exp-progression progress{width:0;flex:1;min-width:40px;height:5px;accent-color:#d4a871}
+.exp-progression span:first-child{color:#ffdcaa}
+.exp-resources{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:12px 0 8px}
+.exp-resource{background:#151823;border:1px solid #61526a73;padding:7px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;gap:5px;color:#d9d4e4;font-size:11px}
+.exp-resource strong{color:#e8bc83;letter-spacing:1px;font-size:12px}
+.exp-board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;background:radial-gradient(ellipse at 50% 40%,#503e38,#171a26 70%);border:1px solid #80736180;border-radius:8px;padding:6px;box-shadow:inset 0 0 20px #0005}
+.exp-tile{min-width:0;min-height:0;aspect-ratio:1.04;padding:2px!important;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;border-radius:4px;border:1px solid #70758533!important;background:linear-gradient(130deg,#5b5c6540,#302c3755)!important;color:#f4e3bf;position:relative;overflow:hidden;transition:filter .15s,background .2s,transform .2s}
+.exp-tile:disabled{opacity:1;cursor:default}
+.exp-tile.wall{background:repeating-linear-gradient(135deg,#262a36,#262a36 5px,#141821 5px,#141821 10px)!important;border-color:#514754!important;box-shadow:inset 0 2px 6px #0009}
+.exp-tile.walkable{background:#2c625b7a!important;border-color:#6de2be9c!important;cursor:pointer;box-shadow:inset 0 0 13px #51d8b333}
+.exp-step{font-size:28px;line-height:1;color:#9be9cc;text-shadow:0 0 8px #61fcd7}
+.exp-tile.unit.party{background:radial-gradient(ellipse at center,#386b797f,#263b4c)!important;border-color:#76bce18c!important}
+.exp-tile.unit.enemy{background:radial-gradient(ellipse at center,#ac5e4d7f,#492b3e)!important;border-color:#c77d7388!important;cursor:pointer}
+.exp-tile.targeted{outline:2px solid #f4cc8f;outline-offset:-2px;box-shadow:inset 0 0 14px #f4cc8f70;animation:exp-target 2s infinite}
+.exp-token{font-size:clamp(15px,2.3vw,27px);line-height:1;text-shadow:0 0 10px #ffda9988;color:#eecc9a}
+.exp-tile.enemy .exp-token{color:#f4a88f}
+.exp-tile small{font-size:clamp(7px,1vw,10px);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f5e8d8}
+.exp-unit-hp{font-size:9px;color:#dacacc;line-height:1}
+.exp-target{font-size:11px;color:#e8cfaa;margin-top:8px}
+.exp-actions{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0 4px}
+.exp-actions button{font-size:12px;flex:1;white-space:nowrap;padding:9px 7px;min-width:0}
+.exp-actions button:last-child{flex:1.45}
+.exp-log,.exp-council{margin-top:10px;border-top:1px solid #8a7a8244;padding-top:8px;color:#cfbbc5;font-size:12px}
+.exp-log summary,.exp-council summary{cursor:pointer;color:#ecd1ac;font-weight:600}
+.exp-log p{font-size:11px;line-height:1.4;margin:5px 0}
+.exp-council-row{display:grid;grid-template-columns:1fr auto;gap:4px;margin-top:7px;border-bottom:1px solid #9c7d622a;padding:5px 0}
+.exp-council-row strong{color:#e5cda9;font-size:12px}
+.exp-council-row span{color:#bfc9e3;font-size:11px}
+.exp-council-row small{grid-column:1/-1;color:#c6becb;line-height:1.45}
+.exp-explore{display:flex;flex-direction:column;gap:5px;margin:10px 0;color:#cfc0bd;font-size:12px}
+.exp-explore span:first-child{color:#f0cf9f}
+@keyframes exp-breathe{50%{text-shadow:0 0 25px #ffdb9d;transform:scale(1.05)}}
+@keyframes exp-target{50%{box-shadow:inset 0 0 20px #ffca8ea6}}
+@media(max-width:900px){#active.expedition-mode{grid-template-areas:"scene" "hero" "heading" "story" "tactics" "action" "dice" "monitor"}}
+@media(max-width:520px){#active>.expedition-panel{padding:10px}.exp-party-card{padding:6px 4px;gap:4px}.exp-crest{font-size:17px}.exp-party-info strong{font-size:10px}.exp-hp{display:none}.exp-resource{font-size:9px;padding:5px}.exp-resource strong{font-size:10px}.exp-board{gap:2px;padding:4px}.exp-tile{aspect-ratio:.86}.exp-tile small{font-size:7px}.exp-unit-hp{font-size:7px}.exp-token{font-size:15px}.exp-actions button{flex:1 1 28%;font-size:11px}.expedition-eyebrow{font-size:17px}}
+@media(prefers-reduced-motion:reduce){.exp-emblem,.exp-tile.targeted{animation:none}.exp-tile,.exp-party-card{transition:none}}

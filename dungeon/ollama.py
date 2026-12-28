@@ -43,7 +43,7 @@ def classify_action(model, campaign, text, seed):
     """The selected GM categorizes intent; it cannot set dice, outcomes or state."""
     if model not in MODELS:
         raise ValueError("Unsupported model.")
-    if campaign.get("rules")==fighter.RULES_VERSION:
+    if campaign.get("rules") in (fighter.RULES_VERSION,"duskbound-expedition-v1"):
         return classify_fighter(model,campaign,text,seed)
     branch=campaign["branches"][model]
     state=branch["state"]
@@ -82,9 +82,10 @@ def validate_intent(value):
 def generate(model, system, prompt, seed):
     if model not in MODELS:
         raise ValueError("Unsupported model.")
+    context={}
     try:
         context=json.loads(prompt)
-        schema = {world.RULES_VERSION: world.SCHEMA, combat.RULES_VERSION: combat.SCHEMA, advanced.RULES_VERSION: advanced.SCHEMA, fighter.RULES_VERSION: fighter.SCHEMA}.get(context.get("rules"), SCHEMA)
+        schema = {world.RULES_VERSION: world.SCHEMA, combat.RULES_VERSION: combat.SCHEMA, advanced.RULES_VERSION: advanced.SCHEMA, fighter.RULES_VERSION: fighter.SCHEMA, "duskbound-expedition-v1":fighter.SCHEMA}.get(context.get("rules"), SCHEMA)
         concise=context.get("narration_style")=="concise"
         planned=context.get("image_plan") is True
         if concise or planned:
@@ -102,6 +103,9 @@ def generate(model, system, prompt, seed):
                                           {"role": "user", "content": prompt}],
                "format": schema, "stream": False, "keep_alive": 0,
                "options": {"seed": seed % (2**31 - 1), "temperature": 0.5, "num_ctx": 8192, "num_predict": cinematic.output_limit(concise, planned)}}
+    if isinstance(context,dict) and context.get("council_advisor") is True:
+        payload["format"]={"type":"object","additionalProperties":False,"required":["advice"],"properties":{"advice":{"type":"string","maxLength":220}}}
+        payload["options"].update(num_ctx=4096,num_predict=120)
     if model.startswith("qwen3:"):
         payload["think"] = False
     response = request("/api/chat", payload)
@@ -143,6 +147,8 @@ def classify_fighter(model,campaign,text,seed):
             "Provide empty skill for unskilled checks/saves; use exact skill spelling. "
             "For unused fields use STR, empty skill, DC 15, normal, empty foe name, longsword, false. "
             "This is a fixed level-1 Fighter test, one opponent, no spellcasting. Return only JSON.")
+    if campaign.get("rules")=="duskbound-expedition-v1":
+        system+=(" This adventure uses a tactical grid with multiple opponents and companions, not the single-opponent test. In a tactical encounter classify attacks, dodge, or second wind only; the user uses the board to move, use the bow, and end rounds. Outside tactical combat classify ordinary exploration normally. Never dictate tactical movement or enemy damage.")
     context={"scenario":campaign["scenario"],"state":state,"recent":branch["history"][-1]["narrative"][:500] if branch["history"] else "", "player_action":text}
     payload={"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":json.dumps(context,ensure_ascii=False)}],
              "format":FIGHTER_INTENT,"stream":False,"keep_alive":"30s","options":{"seed":seed%(2**31-1),"temperature":0,"num_ctx":4096,"num_predict":250}}
@@ -154,3 +160,4 @@ def classify_fighter(model,campaign,text,seed):
     resolved=fighter.validate_action({**value,"text":text})
     resolved.pop("text")
     return resolved
+
