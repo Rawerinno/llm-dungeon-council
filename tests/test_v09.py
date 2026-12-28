@@ -77,7 +77,7 @@ class ManualDiceTests(unittest.TestCase):
             if time.monotonic()>end:self.fail("job timed out")
             time.sleep(.02)
 
-    def test_wait_for_click_before_dice_narration_or_art(self):
+    def test_predicts_before_click_but_no_state_or_art(self):
         from unittest.mock import patch
         from dungeon import engine
         with tempfile.TemporaryDirectory() as d:
@@ -91,12 +91,15 @@ class ManualDiceTests(unittest.TestCase):
             payload={"kind":"auto","text":"Investigate the bridge.","expected_turn":0,"manual_roll":True}
             with patch.object(engine,"die",wraps=engine.die) as die:
                 mgr.start(cid,payload)
-                self.wait(lambda:bool(mgr.pending and mgr.pending["phase"]=="awaiting_roll"))
+                self.wait(lambda:bool(mgr.pending and mgr.pending.get("prediction")=="ready"))
                 p=mgr.snapshot(cid)["pending"]
                 self.assertEqual(p["action_text"],payload["text"])
                 self.assertNotIn("roll",p)
-                self.assertEqual(die.call_count,0)
-                self.assertEqual(calls,[])
+                self.assertGreater(die.call_count,0)
+                self.assertEqual(calls,["narrate"])
+                self.assertEqual(mgr.store.get(cid)["branches"],c["branches"])
+                self.assertNotIn("narrative",p)
+                self.assertNotIn("mechanics",p)
                 self.assertEqual(mgr.store.get(cid)["turn"],0)
                 with self.assertRaises(ValueError):mgr.roll(cid,{"turn":1,"roll_id":"stale"})
                 with self.assertRaises(ValueError):mgr.start(cid,payload)
@@ -106,6 +109,8 @@ class ManualDiceTests(unittest.TestCase):
                 saved=mgr.store.get(cid);row=saved["branches"][M[0]]["history"][0]
                 self.assertEqual(result["roll"],row["mechanics"]["roll"])
                 self.assertEqual(row["action"]["roll_trigger"],"player")
+                self.assertTrue(row["action"]["prediction_ready_before_click"])
+                self.assertGreaterEqual(row["action"]["roll_wait_seconds"],row["action"]["prediction_seconds"])
                 self.assertEqual(calls,["narrate","art"])
 
     def test_cancel_stale_nonce_and_no_roll_actions(self):
@@ -118,14 +123,14 @@ class ManualDiceTests(unittest.TestCase):
             c=mgr.create(setup_payload("live",M[:1]));cid=c["id"]
             payload={"kind":"investigate","text":"Investigate.","expected_turn":0,"manual_roll":True}
             mgr.start(cid,payload)
-            self.wait(lambda:bool(mgr.pending and mgr.pending["phase"]=="awaiting_roll"))
+            self.wait(lambda:bool(mgr.pending and mgr.pending.get("prediction")=="ready"))
             p=mgr.snapshot(cid)["pending"]
             self.assertTrue(mgr.roll(cid,{"turn":1,"roll_id":p["roll_id"]},cancel=True)["cancelled"])
             self.wait(lambda:mgr.pending is None)
             self.assertEqual(mgr.store.get(cid)["turn"],0)
-            self.assertEqual(calls,[])
+            self.assertEqual(calls,[True])
             mgr.start(cid,payload)
-            self.wait(lambda:bool(mgr.pending and mgr.pending["phase"]=="awaiting_roll"))
+            self.wait(lambda:bool(mgr.pending and mgr.pending.get("prediction")=="ready"))
             second=mgr.snapshot(cid)["pending"]
             self.assertNotEqual(second["roll_id"],p["roll_id"])
             with self.assertRaises(ValueError):mgr.roll(cid,{"turn":1,"roll_id":p["roll_id"]})
@@ -134,8 +139,60 @@ class ManualDiceTests(unittest.TestCase):
             mgr.start(cid,{**payload,"kind":"rest","text":"Rest."})
             self.wait(lambda:mgr.pending is None)
             self.assertEqual(mgr.store.get(cid)["turn"],1)
-            self.assertEqual(calls,[True])
+            self.assertEqual(calls,[True,True,True])
             self.assertIsNone(mgr.store.get(cid)["branches"][M[0]]["history"][0]["mechanics"]["roll"])
+
+    def test_early_roll_finishes_existing_fighter_request(self):
+        from dungeon import fighter
+        with tempfile.TemporaryDirectory() as d:
+            entered=threading.Event();release=threading.Event();calls=[]
+            def generate(model,system,prompt,seed):
+                calls.append(json.loads(prompt))
+                entered.set()
+                if not release.wait(5):raise OSError("fixture timeout")
+                return json.dumps({"narrative":"The door creaks.","choices":["Inspect door","Step back"],"event":{"kind":"none","target":"","detail":""}}),{}
+            mgr=Manager(Store(Path(d)/"db"),status=fake_env,generate=generate)
+            c=mgr.create({**setup_payload("live",M[:1]),"ruleset":fighter.RULES_VERSION});cid=c["id"]
+            action={"kind":"check","text":"Force the door.","ability":"STR","skill":"Athletics","dc":15,"advantage":"advantage","expected_turn":0,"manual_roll":True}
+            mgr.start(cid,action)
+            try:
+                self.assertTrue(entered.wait(5))
+                p=mgr.snapshot(cid)["pending"]
+                self.assertEqual(p["prediction"],"preparing")
+                self.assertNotIn("roll",p)
+                click=mgr.roll(cid,{"turn":1,"roll_id":p["roll_id"]})
+                self.assertEqual(mgr.store.get(cid)["turn"],0)
+            finally:release.set()
+            self.wait(lambda:mgr.pending is None)
+            row=mgr.store.get(cid)["branches"][M[0]]["history"][0]
+            self.assertEqual(row["mechanics"]["roll"],click["roll"])
+            self.assertEqual(len(row["mechanics"]["rolls"]),2)
+            self.assertFalse(row["action"]["prediction_ready_before_click"])
+            self.assertEqual(len(calls),1)
+
+    def test_cancel_during_inference_discards_draft(self):
+        with tempfile.TemporaryDirectory() as d:
+            entered=threading.Event();release=threading.Event();art=[]
+            def generate(*args):
+                entered.set()
+                if not release.wait(5):raise OSError("fixture timeout")
+                return json.dumps({"narrative":"A clue appears.","choices":["Look","Leave"],"event":{"kind":"none","target":"","detail":""}}),{}
+            mgr=Manager(Store(Path(d)/"db"),status=fake_env,generate=generate)
+            c=mgr.create(setup_payload("live",M[:1]));cid=c["id"]
+            mgr.on_turn_saved=lambda *args:art.append(True)
+            action={"kind":"investigate","text":"Look closely.","expected_turn":0,"manual_roll":True}
+            mgr.start(cid,action)
+            try:
+                self.assertTrue(entered.wait(5))
+                p=mgr.snapshot(cid)["pending"]
+                mgr.roll(cid,{"turn":1,"roll_id":p["roll_id"]},cancel=True)
+                self.assertEqual(mgr.snapshot(cid)["pending"]["phase"],"cancelled")
+                with self.assertRaises(ValueError):mgr.start(cid,action)
+            finally:release.set()
+            self.wait(lambda:mgr.pending is None)
+            self.assertEqual(mgr.store.get(cid)["turn"],0)
+            self.assertEqual(mgr.store.get(cid)["branches"],c["branches"])
+            self.assertEqual(art,[])
 
     def test_gate_agrees_with_resolver(self):
         import copy

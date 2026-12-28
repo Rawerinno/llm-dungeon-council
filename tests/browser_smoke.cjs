@@ -99,6 +99,15 @@ let browser;
   assert.equal(imageCalls.length,0);
   assert.equal(await page.locator('#generate-art').isEnabled(),true);
   
+  // A hover changes brightness, not the button's dimensions.
+  const sendButton=page.locator('#send');
+  const beforeHover=await sendButton.boundingBox();
+  await sendButton.hover();
+  for(let i=0;i<20;i++){if(await sendButton.evaluate(n=>getComputedStyle(n).filter)==='brightness(0.85)')break;await page.waitForTimeout(50);}
+  assert.equal(await sendButton.evaluate(n=>getComputedStyle(n).filter),'brightness(0.85)');
+  const afterHover=await sendButton.boundingBox();
+  assert.equal(afterHover.width,beforeHover.width);
+  assert.equal(afterHover.height,beforeHover.height);
   await page.locator('#action-text').fill('I investigate the bridge.');
   await page.locator('#send').click();
   await page.locator('#dice-outcome').filter({hasText:'Click to roll'}).waitFor();
@@ -113,6 +122,8 @@ let browser;
   await page.locator('#dice-outcome').filter({hasText:'Click to roll'}).waitFor();
   await page.reload();
   await page.locator('#dice-outcome').filter({hasText:'Click to roll'}).waitFor();
+  await page.locator('#dice-math').filter({hasText:'GM ready'}).waitFor();
+  assert.equal(await page.locator('.turn-entry').count(),0);
   assert.equal(await page.locator('#turn-count').textContent(),'0');
   await page.screenshot({path:path.join(ROOT,'test-artifacts','dungeon-click-d20.png'),fullPage:true});
   await page.locator('#dice-roll').click();

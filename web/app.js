@@ -650,18 +650,19 @@ function renderDice(c,pending){
  if(diceIsRolling||diceCancelling)return; // Polls must never interrupt a clicked animation.
  const panel=$('dice-result'),die=$('dice-poly'),button=$('dice-roll');
  const awaiting=pending?.phase==='awaiting_roll';
+ const waitingLabel=awaiting?(pending.roll_label||'Your action is waiting for the dice.')+(pending.prediction==='ready'?' · GM ready':pending.prediction==='preparing'?' · GM preparing…':''):'';
  const activeRoll=Number.isInteger(pending?.roll);
  const model=c.models.length===1?c.models[0]:branchFocus;
  const row=model?c.branches[model]?.history.at(-1):c.models.map(m=>c.branches[m].history.at(-1)).find(r=>Number.isInteger(r?.mechanics?.roll));
  const m=row?.mechanics;
  const key=awaiting?'wait:'+pending.roll_id:activeRoll?'rolling-result:'+pending.roll_id:pending?'pending:'+pending.turn:row?c.id+':'+(model||'shared')+':'+row.turn:null;
- if(diceKey===key)return;
+ if(diceKey===key){if(awaiting)$('dice-math').textContent=waitingLabel;return;}
  diceKey=key;die.classList.remove('rolling','landed');panel.classList.remove('success','failed','awaiting');button.disabled=true;$('cancel-roll').hidden=true;
  $('dice-announce').textContent='';
  if(awaiting){
   panel.hidden=false;panel.classList.add('awaiting');button.disabled=false;
   $('cancel-roll').hidden=false;$('cancel-roll').disabled=false;
-  $('dice-turn').textContent='Turn '+pending.turn;$('dice-face').textContent='D20';$('dice-outcome').textContent='Click to roll';$('dice-math').textContent=pending.roll_label||'Your action is waiting for the dice.';$('dice-announce').textContent='Roll D20 to continue.';
+  $('dice-turn').textContent='Turn '+pending.turn;$('dice-face').textContent='D20';$('dice-outcome').textContent='Click to roll';$('dice-math').textContent=waitingLabel;$('dice-announce').textContent='Roll D20 to continue.';
   if(screen==='play'){button.focus({preventScroll:true});panel.scrollIntoView({block:'nearest',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}
   return;
  }
@@ -725,7 +726,7 @@ function render(snapshot){
  $('turn-count').textContent=c.turn;$('model-count').textContent=c.models.length;$('campaign-seed').textContent=c.seed;
  const finished=c.mode!=='live'||Object.values(c.branches).every(b=>b.state.status==='ended')||c.turn>=100;
  $('send').disabled=!!pending||artBlocking||memoryBusy||isSending||diceIsRolling||diceCancelling||finished;$('action-kind').disabled=!!pending||artBlocking||memoryBusy||finished;$('action-text').disabled=!!pending||artBlocking||memoryBusy||finished;
- if(pending)message('turn-status',pending.phase==='interpreting'?'Interpreting action…':pending.phase==='awaiting_roll'?'Roll the D20 below to continue.':pending.phase==='cancelled'?'Cancelling action…':'Game Master is responding…');
+ if(pending)message('turn-status',pending.phase==='interpreting'?'Interpreting action…':pending.phase==='awaiting_roll'?(pending.prediction==='ready'?'GM ready · roll the D20.':pending.prediction==='preparing'?'GM preparing · roll whenever you’re ready.':'Roll the D20 below to continue.'):pending.phase==='cancelled'?'Cancelling action…':'Game Master is responding…');
  else if(artBusy)message('turn-status',snapshot.art?.pending?(artBlocking?'Generating artwork · please wait':'Artwork generating · keep playing'):'Another campaign is processing.');
  else if(memoryBusy)message('turn-status','Memory checks running.');
  else if(snapshot.last_error)message('turn-status',snapshot.last_error,true);

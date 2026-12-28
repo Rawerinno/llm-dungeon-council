@@ -199,6 +199,7 @@ class Manager:
         self.lock = threading.Lock()
         self.pending = None
         self.roll_signal = None
+        self.roll_clicked_at = None
         self.art_pending = None
         self.batch_owner = None
         self.memory_pending = None
@@ -270,10 +271,12 @@ class Manager:
                 p["phase"]="cancelled"
                 self.roll_signal.set()
                 return {"cancelled":True}
-            # The deterministic engine's real value is obtained only after the click.
+            # Reveal the seeded value only on the authenticated click.
+            # A private prediction may already have evaluated this same value.
             campaign=self.store.get(ident)
             if campaign is None:raise LookupError("Campaign not found.")
             value=engine.die(campaign["seed"],p["turn"])
+            self.roll_clicked_at=time.perf_counter()
             p.update(phase="narrating",roll=value)
             self.roll_signal.set()
             return {"roll":value,"turn":p["turn"]}
@@ -293,36 +296,81 @@ class Manager:
                     with self.lock:
                         self.last_errors[ident]="Could not interpret that action. Try clearer wording or choose an action type in Advanced controls."
                     return
-            if manual_roll and requires_roll(campaign,action):
+            clicked_roll=None
+            predictive=manual_roll and campaign["mode"]=="live" and requires_roll(campaign,action)
+            waiting_started=None
+            ready_at=None
+            if manual_roll and (predictive or requires_roll(campaign,action)):
                 signal=threading.Event()
                 waiting_started=time.perf_counter()
                 with self.lock:
                     self.roll_signal=signal
                     self.pending.update(phase="awaiting_roll",roll_id=uuid.uuid4().hex)
+                    if predictive:
+                        self.pending["prediction"]="preparing"
                     if campaign.get("rules")==fighter.RULES_VERSION:
                         self.pending["roll_label"]=fighter.roll_label(campaign["branches"][campaign["models"][0]]["state"],action)
+                action={**action,"roll_trigger":"player"}
+                if not predictive:
+                    signal.wait()
+                    with self.lock:
+                        if self.pending["phase"]=="cancelled":
+                            return
+                        clicked_roll=self.pending["roll"]
+                        clicked_at=self.roll_clicked_at
+                    wait_seconds=clicked_at-waiting_started
+                    started+=wait_seconds
+                    action["roll_wait_seconds"]=round(wait_seconds,3)
+            else:
+                with self.lock:self.pending["phase"]="narrating"
+
+            # The die is a pure function of the seed and turn. Prepare the exact
+            # result once, on a detached snapshot, instead of guessing two
+            # narratives that could misstate critical hits or secondary dice.
+            # No world state, story, image plan or event is exposed or saved here.
+            draft_campaign=copy.deepcopy(campaign) if predictive else campaign
+            def prepare(model):
+                with self.lock:
+                    if self.pending["phase"]=="cancelled":
+                        return None
+                return run_branch(draft_campaign,model,action,self.generate)
+            rows = {}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=campaign["concurrency"]) as pool:
+                tasks = {pool.submit(prepare,model):model for model in campaign["models"]}
+                for future in concurrent.futures.as_completed(tasks):
+                    model=tasks[future]
+                    result=future.result()
+                    if result is not None:
+                        rows[model]=result
+                    with self.lock:
+                        if self.pending["phase"]=="narrating":
+                            self.pending["completed"].append(model)
+            if predictive:
+                ready_at=time.perf_counter()
+                with self.lock:
+                    if self.pending["phase"]=="cancelled":
+                        return
+                    self.pending["prediction"]="ready"
                 signal.wait()
                 with self.lock:
                     if self.pending["phase"]=="cancelled":
                         return
                     clicked_roll=self.pending["roll"]
-                wait_seconds=time.perf_counter()-waiting_started
-                started+=wait_seconds  # Keep human waiting time separate from inference metrics.
-                action={**action,"roll_trigger":"player","roll_wait_seconds":round(wait_seconds,3)}
-            else:
-                clicked_roll=None
-                with self.lock:self.pending["phase"]="narrating"
-            rows = {}
-            with concurrent.futures.ThreadPoolExecutor(max_workers=campaign["concurrency"]) as pool:
-                tasks = {pool.submit(run_branch, campaign, model, action, self.generate): model for model in campaign["models"]}
-                for future in concurrent.futures.as_completed(tasks):
-                    model = tasks[future]
-                    rows[model] = future.result()
-                    actual=rows[model]["mechanics"].get("roll")
-                    if clicked_roll is not None and actual is not None and actual!=clicked_roll:
-                        raise ValueError("Dice result changed during resolution.")
-                    with self.lock:
-                        self.pending["completed"].append(model)
+                    clicked_at=self.roll_clicked_at
+                    self.pending["completed"]=list(rows)
+                # Only idle time AFTER the draft was ready is excluded from
+                # processing wall time; overlapped inference still counts.
+                started+=max(0,clicked_at-ready_at)
+                action.update(roll_wait_seconds=round(clicked_at-waiting_started,3),
+                              prediction_seconds=round(ready_at-waiting_started,3),
+                              post_roll_seconds=round(max(0,time.perf_counter()-clicked_at),3),
+                              prediction_ready_before_click=ready_at<=clicked_at)
+            for result in rows.values():
+                actual=result["mechanics"].get("roll")
+                if clicked_roll is not None and actual is not None and actual!=clicked_roll:
+                    raise ValueError("Dice result changed during resolution.")
+                # Attach click telemetry only after the click, not to the prompt.
+                result["action"]=copy.deepcopy(action)
             for model, result in rows.items():
                 campaign["branches"][model]["state"] = result["state"]
                 campaign["branches"][model]["history"].append(result)
@@ -345,3 +393,4 @@ class Manager:
             with self.lock:
                 self.pending = None
                 self.roll_signal = None
+                self.roll_clicked_at = None
